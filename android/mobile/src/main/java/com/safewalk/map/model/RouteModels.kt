@@ -23,8 +23,8 @@ data class AppliedFacility(
  * 도로망 그래프의 간선(구간).
  *
  * @param safetyScore 고정 기준 환경 점수(0~1). A*가 비용 계산에 쓰는 값이며 안전 확률이 아니다
- * @param riskPenalty 위험구역 감점의 합(0 이상, 정규화 전 절대값). 위험구역 밖이면 0
- * @param facilities 점수에 반영된 안전시설 (CCTV·보안등·주변시설 중 가장 가까운 각 1개, 반경 안일 때만)
+ * @param riskPenalty 목업 위험구역·이미지 위험 감점의 합(0 이상). 평가된 위험 정보가 없으면 0
+ * @param facilities 점수에 반영된 시설 (CCTV·보안등 각 1개, 도움 시설 그룹에서 가장 가까운 1개)
  */
 data class RouteEdge(
     val toNodeId: String,

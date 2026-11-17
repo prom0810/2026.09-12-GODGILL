@@ -40,8 +40,17 @@ public class RouteSafetyProfileService {
                 throw new IllegalStateException("경로 시설 가중치가 누락되었습니다: " + type.name());
             }
         }
-        if (weights.values().stream().mapToDouble(Double::doubleValue).sum() > 0.10 + 1e-9) {
-            throw new IllegalStateException("시설 보너스 합계는 0.10 이하여야 합니다. 10_common_route_weights.sql 적용 여부를 확인해 주세요.");
+        double helpWeight = weights.get("POLICE");
+        if (Double.compare(helpWeight, weights.get("CONVENIENCE_STORE")) != 0
+                || Double.compare(helpWeight, weights.get("FIRE_STATION")) != 0) {
+            throw new IllegalStateException("도움 요청 시설에는 같은 가중치를 적용해야 합니다. 13_facility_image_policy.sql 적용 여부를 확인해 주세요.");
+        }
+        if (weights.get("EMERGENCY_BELL") != 0.0) {
+            throw new IllegalStateException("비상벨은 위치 데이터 연동 전까지 가중치가 0이어야 합니다.");
+        }
+        // 세 도움 시설은 동시에 더하지 않는다. 실제 가능한 합계는 CCTV + 조명 + 가까운 도움 시설 한 곳이다.
+        if (weights.get("CCTV") + weights.get("STREET_LIGHT") + helpWeight > 0.40 + 1e-9) {
+            throw new IllegalStateException("환경·시설 보너스 합계는 0.40 이하여야 합니다.");
         }
         return new RouteSafetyProfile(band, false, Map.copyOf(weights));
     }

@@ -12,13 +12,13 @@ class RouteSafetyScorerTest {
     }
 
     @Test
-    fun allDefaultFacilitiesTogetherCanAddAtMostPointOne() {
+    fun defaultEnvironmentAndNearestHelpFacilityCanAddPointThree() {
         val result = RouteSafetyScorer.score(36.83, 127.18,
             listOf(CctvSite(36.83, 127.18, "", "생활방범", 20)),
             listOf(SecurityLightSite(36.83, 127.18, "", "", 20)),
             listOf(Facility("police", FacilityType.SECURITY, "경찰", "", 36.83, 127.18)))
-        assertEquals(.60, result.raw, 1e-9)
-        assertEquals(.10, result.facilities.sumOf { it.appliedScore }, 1e-9)
+        assertEquals(.80, result.raw, 1e-9)
+        assertEquals(.30, result.facilities.sumOf { it.appliedScore }, 1e-9)
     }
 
     @Test
@@ -46,7 +46,7 @@ class RouteSafetyScorerTest {
             listOf(SecurityLightSite(lat, lon, "", "", 1)),
             listOf(Facility("police", FacilityType.SECURITY, "경찰", "", lat, lon)))
         assertTrue(result.riskPenalty >= .69)
-        assertEquals(.10 * (1 - result.riskPenalty), result.facilities.sumOf { it.appliedScore }, 1e-9)
+        assertEquals(.30 * (1 - result.riskPenalty), result.facilities.sumOf { it.appliedScore }, 1e-9)
         assertEquals(0.0, result.raw, 1e-9)
     }
 
@@ -62,7 +62,7 @@ class RouteSafetyScorerTest {
     fun policeProximityImprovesScoreAndDecreasesWithDistance() {
         fun score(offset: Double) = RouteSafetyScorer.score(36.83, 127.18, emptyList(), emptyList(),
             listOf(Facility("police", FacilityType.SECURITY, "경찰", "", 36.83 + offset, 127.18)))
-        assertEquals(.54, score(0.0).raw, 1e-9)
+        assertEquals(.70, score(0.0).raw, 1e-9)
         assertTrue(score(.00027).raw > .5)
         assertTrue(score(.00027).raw < score(0.0).raw)
         assertEquals(.5, score(.002).raw, 1e-9)

@@ -5,24 +5,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RouteAgeWeightsTest {
-    private val under14 = RouteSafetyWeights.DEFAULT
+    private val under14 = RouteSafetyWeights(RouteSafetyWeights.DEFAULT.facilityWeights +
+        RouteSafetyWeights.HELP_FACILITY_TYPES.associateWith { .30 })
+    private val age14Plus = RouteSafetyWeights.DEFAULT
+
+    private fun profile(band: RouteAgeBand): RouteSafetyProfile = RouteSafetyProfile.fromJson(JSONObject()
+        .put("birthDateRequired", false).put("ageBand", band.name)
+        .put("facilityWeights", JSONObject(if (band == RouteAgeBand.UNDER_14) under14.facilityWeights else age14Plus.facilityWeights)))
 
     @Test
-    fun `common age profiles choose the same route and a bounded policy adjustment remains effective`() {
-        // 좌우 갈림길: 왼쪽에는 CCTV, 조금 더 짧은 오른쪽에는 가로등이 있다.
+    fun `child prioritizes help access while older profile avoids an excessive facility detour`() {
         val start = RouteNode("1", 36.8300, 127.1800)
-        val left = RouteNode("2", 36.8320, 127.1776)
+        val left = RouteNode("2", 36.8320, 127.1765)
         val right = RouteNode("3", 36.8320, 127.1822)
         val end = RouteNode("4", 36.8340, 127.1800)
         fun midpoint(a: RouteNode, b: RouteNode) = (a.lat + b.lat) / 2 to (a.lon + b.lon) / 2
-        val cctv = listOf(start to left, left to end).map { (a, b) ->
+        val facilities = listOf(start to left, left to end).mapIndexed { index, (a, b) ->
             val (lat, lon) = midpoint(a, b)
-            CctvSite(lat, lon, "주소", "방범", 1)
+            Facility("help-$index", FacilityType.CONVENIENCE_STORE, "도움 요청 시설", "", lat, lon)
         }
-        val lights = listOf(start to right, right to end).map { (a, b) ->
+        val cctv = listOf(start to right, right to end).map { (a, b) ->
             val (lat, lon) = midpoint(a, b)
-            SecurityLightSite(lat, lon, "등", "주소", 1)
+            CctvSite(lat, lon, "", "방범", 1)
         }
+        val lights = cctv.map { SecurityLightSite(it.latitude, it.longitude, "", "", 1) }
         val json = """{"elements":[
             {"type":"node","id":1,"lat":${start.lat},"lon":${start.lon}},
             {"type":"node","id":2,"lat":${left.lat},"lon":${left.lon}},
@@ -31,55 +37,39 @@ class RouteAgeWeightsTest {
             {"type":"way","id":10,"nodes":[1,2,4]},
             {"type":"way","id":11,"nodes":[1,3,4]}]}"""
         val provider = RoadNetworkProvider(mirrors = emptyList(), bundledDataSource = BundledRoadNetworkDataSource { json })
-        fun route(weights: RouteSafetyWeights) = RouteAStar.findRoute(
-            provider.buildGraph(cctv, lights, emptyList(), weights), "1", "4", .55,
+        fun route(profile: RouteSafetyProfile) = RouteAStar.findRoute(
+            provider.buildGraph(cctv, lights, facilities, profile.weights), "1", "4", profile.safetyWeight,
         )!!
-
-        val standard = route(RouteSafetyWeights.DEFAULT)
-        val child = route(under14)
-        assertEquals("3", standard.segments.first().to.id)
-        assertEquals("3", child.segments.first().to.id)
-        assertEquals(.04, child.segments.first().facilities.single().appliedScore, 1e-9)
-        assertEquals(standard, child)
-        val experimental = RouteSafetyWeights(under14.facilityWeights + mapOf("CCTV" to .08, "STREET_LIGHT" to .02, "POLICE" to .0))
-        assertEquals("2", route(experimental).segments.first().to.id)
-
-        // 동일 도로망에서 경찰시설 접근성이 실제 경로 선택에 기여하는지도 확인한다.
-        val police = cctv.mapIndexed { index, site ->
-            Facility("police-$index", FacilityType.SECURITY, "경찰시설", "", site.latitude, site.longitude)
-        }
-        fun policeRoute(weights: RouteSafetyWeights) = RouteAStar.findRoute(
-            provider.buildGraph(emptyList(), emptyList(), police, weights), "1", "4", .55,
-        )!!
-        assertEquals("2", policeRoute(under14).segments.first().to.id)
-        assertEquals("3", policeRoute(RouteSafetyWeights(under14.facilityWeights + ("POLICE" to .0))).segments.first().to.id)
+        val older = route(profile(RouteAgeBand.AGE_14_PLUS))
+        val child = route(profile(RouteAgeBand.UNDER_14))
+        assertEquals("3", older.segments.first().to.id)
+        assertEquals("2", child.segments.first().to.id)
+        assertEquals(.30, child.segments.first().facilities.single().appliedScore, 1e-9)
+        assertEquals("CONVENIENCE_STORE", child.segments.first().facilities.single().type)
+        assertTrue(child.totalDistanceMeters > older.totalDistanceMeters)
     }
 
     @Test
-    fun `nearest police facility contributes once and unverified shops stay excluded`() {
-        val lat = 36.83
-        val lon = 127.18
-        val facilities = listOf(
-            Facility("store", FacilityType.CONVENIENCE_STORE, "편의점", "", lat, lon),
-            Facility("police", FacilityType.SECURITY, "경찰", "", lat, lon + .0001),
-            Facility("police2", FacilityType.SECURITY, "먼 경찰", "", lat, lon + .0002),
-        )
-        val standard = RouteSafetyScorer.score(lat, lon, emptyList(), emptyList(), facilities)
-        val child = RouteSafetyScorer.score(lat, lon, emptyList(), emptyList(), facilities, under14)
-        assertEquals(1, child.facilities.size)
-        assertEquals("POLICE", child.facilities.single().type)
-        assertEquals(lon + .0001, child.facilities.single().lon, 1e-9)
-        assertTrue(child.raw > .5)
-        assertEquals(standard.raw, child.raw, 0.0)
-        assertEquals(standard.riskPenalty, child.riskPenalty, 0.0)
+    fun `all help facility types have equal impact and only the nearest one contributes`() {
+        fun facility(id: String, type: FacilityType, offset: Double = 0.0) =
+            Facility(id, type, "시설", "", 36.83 + offset, 127.18)
+        val scores = FacilityType.values().map { type ->
+            RouteSafetyScorer.score(36.83, 127.18, emptyList(), emptyList(), listOf(facility("one", type)), under14).raw
+        }
+        scores.forEach { assertEquals(.80, it, 1e-9) }
+        val all = listOf(facility("police", FacilityType.SECURITY, .0002),
+            facility("store", FacilityType.CONVENIENCE_STORE), facility("fire", FacilityType.FIRE, .0001))
+        val result = RouteSafetyScorer.score(36.83, 127.18, emptyList(), emptyList(), all, under14)
+        assertEquals(.80, result.raw, 1e-9)
+        assertEquals(1, result.facilities.size)
+        assertEquals("CONVENIENCE_STORE", result.facilities.single().type)
+        assertEquals(.40, under14.effectiveBudget, 1e-9)
+        assertEquals(.30, age14Plus.effectiveBudget, 1e-9)
     }
 
     @Test
     fun `server weights are decoded and calculation band is saved with guidance`() {
-        val profile = RouteSafetyProfile.fromJson(JSONObject()
-            .put("birthDateRequired", false).put("ageBand", "UNDER_14")
-            .put("facilityWeights", JSONObject(under14.facilityWeights)))
-        assertEquals(RouteAgeBand.UNDER_14, profile.ageBand)
+        val profile = profile(RouteAgeBand.UNDER_14)
         assertEquals(under14, profile.weights)
         val a = RouteNode("a", 36.83, 127.18)
         val b = RouteNode("b", 36.831, 127.18)
@@ -98,15 +88,39 @@ class RouteAgeWeightsTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `facility support cannot exceed the shared budget`() {
-        RouteSafetyWeights(under14.facilityWeights + ("CCTV" to .06))
+    fun `effective support cannot exceed the budget`() {
+        RouteSafetyWeights(under14.facilityWeights + ("CCTV" to .05))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `different weights by help facility role are rejected`() {
+        RouteSafetyWeights(under14.facilityWeights + ("POLICE" to .20))
     }
 
     @Test
-    fun `age bands decode the same common weights`() {
-        fun profile(band: String) = RouteSafetyProfile.fromJson(JSONObject()
-            .put("birthDateRequired", false).put("ageBand", band)
-            .put("facilityWeights", JSONObject(under14.facilityWeights)))
-        assertEquals(profile("UNDER_14").weights, profile("AGE_14_PLUS").weights)
+    fun `child accepts a longer low risk route while shortest ignores age`() {
+        val nodes = listOf("start", "short", "detour", "end").associateWith { RouteNode(it, 0.0, 0.0) }
+        fun edge(to: String, distance: Double, risk: Double) = RouteEdge(
+            to, distance, RouteSafetyScorer.fixedScore(risk, 0.0), risk,
+        )
+        val graph = RouteGraph(nodes, mapOf(
+            "start" to listOf(edge("short", 50.0, .3), edge("detour", 70.0, 0.0)),
+            "short" to listOf(edge("end", 50.0, .3)),
+            "detour" to listOf(edge("end", 70.0, 0.0)),
+        ))
+        fun route(weight: Double) = RouteAStar.findRoute(graph, "start", "end", weight)!!
+        assertEquals("short", route(profile(RouteAgeBand.AGE_14_PLUS).safetyWeight).segments.first().to.id)
+        assertEquals("detour", route(profile(RouteAgeBand.UNDER_14).safetyWeight).segments.first().to.id)
+        assertEquals("short", route(0.0).segments.first().to.id)
+        assertEquals(.55, RouteSafetyProfile(null, RouteSafetyWeights.DEFAULT).safetyWeight, 0.0)
+    }
+
+    @Test
+    fun `age differences do not force a detour when only one path is available`() {
+        val a = RouteNode("a", 36.83, 127.18)
+        val b = RouteNode("b", 36.831, 127.18)
+        val graph = RouteGraph(mapOf("a" to a, "b" to b), mapOf("a" to listOf(RouteEdge("b", 111.0, .5))))
+        assertEquals(RouteAStar.findRoute(graph, "a", "b", profile(RouteAgeBand.AGE_14_PLUS).safetyWeight),
+            RouteAStar.findRoute(graph, "a", "b", profile(RouteAgeBand.UNDER_14).safetyWeight))
     }
 }

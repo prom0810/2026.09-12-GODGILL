@@ -1,6 +1,7 @@
 package com.safewalk.map.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.safewalk.BuildConfig
@@ -18,6 +19,9 @@ import com.safewalk.map.model.RouteGuidanceRepository
 import com.safewalk.map.model.RouteSafetyProfile
 import com.safewalk.map.model.RouteSafetyProfileRepository
 import com.safewalk.map.model.RouteSafetyWeights
+import com.safewalk.map.model.RoadImageSafetyRepository
+import com.safewalk.map.model.RoadImageObservation
+import com.safewalk.map.model.Facility
 import com.safewalk.map.model.BirthDateRequiredException
 import com.safewalk.map.model.MAX_ROUTE_POINTS
 import com.safewalk.map.model.SearchHistoryItem
@@ -47,7 +51,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val guidanceRepository = RouteGuidanceRepository(application)
     private val tokenStore = TokenStore(application)
     private val safetyProfiles = RouteSafetyProfileRepository(application)
+    private val roadImages = RoadImageSafetyRepository()
     private var graphProfile: RouteSafetyProfile? = null
+    private var graphRoadImages: List<RoadImageObservation> = emptyList()
+    private var graphFacilities: List<Facility> = emptyList()
 
     private val _uiState = MutableStateFlow(MapUiState(history = historyStore.load()))
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
@@ -200,8 +207,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         routeJob = viewModelScope.launch {
             _uiState.update { it.copy(route = it.route.copy(isLoading = true)) }
             showMessage(R.string.route_loading)
-            // 시설 표시 여부와 관계없이 경찰시설을 평가한다. 진행 중인 조회 결과를 기다린다.
-            facilityJob?.join()
+            // 경로용 시설은 지도 화면 범위·표시 개수 제한과 별도로 전체 도로 탐색 범위에서 조회한다.
             // 매 계산마다 조회해서 생일 경과·다른 화면의 정보 수정·DB 가중치 조정을 반영한다.
             val profile = runCatchingIo {
                 if (tokenStore.isLoggedIn()) safetyProfiles.load()
@@ -215,21 +221,31 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
+            val images = runCatchingIo { roadImages.load() }.getOrElse {
+                showMessage(R.string.route_image_data_unavailable)
+                emptyList()
+            }
+            val facilities = runCatchingIo { repository.loadRouteFacilities() }.getOrElse {
+                showMessage(R.string.route_facility_data_unavailable)
+                emptyList()
+            }
             runCatchingIo {
-                if (profile != graphProfile) routeGraph = null
+                if (profile != graphProfile || images != graphRoadImages || facilities != graphFacilities) routeGraph = null
+                val latestState = _uiState.value
                 val graph = routeGraph ?: repository.buildRouteGraph(
-                    state.cctvSites,
-                    state.securityLightSites,
-                    _uiState.value.facilities,
+                    latestState.cctvSites,
+                    latestState.securityLightSites,
+                    facilities,
                     profile.weights,
-                ).also { routeGraph = it; graphProfile = profile }
+                    images,
+                ).also { routeGraph = it; graphProfile = profile; graphRoadImages = images; graphFacilities = facilities }
                 val startNode = graph.nearestNode(start.latitude, start.longitude)
                 val endNode = graph.nearestNode(end.latitude, end.longitude)
                 if (startNode == null || endNode == null) return@runCatchingIo RouteCalculation.OutOfArea
                 RouteCalculation.Complete(
                     shortest = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = 0.0)
                         ?.copy(safetyAgeBand = profile.ageBand),
-                    safe = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = 0.55)
+                    safe = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = profile.safetyWeight)
                         ?.copy(safetyAgeBand = profile.ageBand),
                 )
             }.onSuccess { result ->
@@ -239,6 +255,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         showMessage(R.string.route_out_of_area)
                     }
                     is RouteCalculation.Complete -> {
+                        if (BuildConfig.DEBUG) {
+                            val same = result.shortest != null && result.safe != null &&
+                                result.shortest.segments.map { it.from.id to it.to.id } == result.safe.segments.map { it.from.id to it.to.id }
+                            Log.d("RouteCalculation", "age=${profile.ageBand} weights=${profile.weights.facilityWeights} facilities=${facilities.groupingBy { it.type }.eachCount()} images=${images.size} sameRoute=$same shortestMeters=${result.shortest?.totalDistanceMeters} safeMeters=${result.safe?.totalDistanceMeters} safeScore=${result.safe?.averageSafetyScore}")
+                        }
                         if (result.shortest != null || result.safe != null) saveRouteHistory(state.route)
                         _uiState.update {
                             it.copy(route = it.route.copy(
@@ -471,7 +492,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         facilityJob = viewModelScope.launch {
             runCatchingIo { repository.loadFacilities(viewport.bounds) }
                 .onSuccess { facilities ->
-                    routeGraph = null
                     _uiState.update { it.copy(facilities = facilities) }
                 }
         }

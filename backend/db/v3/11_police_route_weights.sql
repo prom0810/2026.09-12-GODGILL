@@ -1,4 +1,5 @@
 -- Apply after 10. Include access to police facilities in the shared support budget.
+-- Historical common policy. Apply 12_age_route_weights.sql afterwards for age preferences.
 BEGIN;
 LOCK TABLE route_facility_weight IN SHARE ROW EXCLUSIVE MODE;
 

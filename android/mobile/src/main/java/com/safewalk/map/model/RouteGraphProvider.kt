@@ -10,5 +10,6 @@ fun interface RouteGraphProvider {
         securityLightSites: List<SecurityLightSite>,
         facilities: List<Facility>,
         weights: RouteSafetyWeights,
+        roadImages: List<RoadImageObservation>,
     ): RouteGraph
 }

@@ -9,6 +9,7 @@ interface MapRepository {
 
     fun loadSafeMap(viewport: MapViewport): android.graphics.Bitmap
     fun loadFacilities(bounds: WmsBounds): List<Facility>
+    fun loadRouteFacilities(): List<Facility>
     fun loadCctvSites(): List<CctvSite>
     fun loadSecurityLightSites(): List<SecurityLightSite>
     fun searchPlaces(query: String): List<Place>
@@ -17,6 +18,7 @@ interface MapRepository {
         securityLightSites: List<SecurityLightSite>,
         facilities: List<Facility>,
         weights: RouteSafetyWeights,
+        roadImages: List<RoadImageObservation>,
     ): RouteGraph
 }
 
@@ -45,6 +47,10 @@ class DefaultMapRepository(
     override fun loadFacilities(bounds: WmsBounds): List<Facility> =
         facilitySearch?.search(bounds).orEmpty()
 
+    override fun loadRouteFacilities(): List<Facility> = requireNotNull(facilitySearch) {
+        "경로 평가용 시설 API 키가 없습니다."
+    }.search(RouteSearchArea.facilityBounds, forRoute = true)
+
     override fun loadCctvSites(): List<CctvSite> = cctvRepository.loadNearCheonanStation()
 
     override fun loadSecurityLightSites(): List<SecurityLightSite> =
@@ -59,5 +65,6 @@ class DefaultMapRepository(
         securityLightSites: List<SecurityLightSite>,
         facilities: List<Facility>,
         weights: RouteSafetyWeights,
-    ): RouteGraph = routeGraphProvider.buildGraph(cctvSites, securityLightSites, facilities, weights)
+        roadImages: List<RoadImageObservation>,
+    ): RouteGraph = routeGraphProvider.buildGraph(cctvSites, securityLightSites, facilities, weights, roadImages)
 }

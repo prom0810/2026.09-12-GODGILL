@@ -1,25 +1,32 @@
-# GODGILL DB 스키마 v3 (2026-11-16 갱신)
+# GODGILL DB 스키마 v3 (2026-11-17 갱신)
 
 현재 `01_full_schema.sql`은 경로 가중치, SOS 위치 로그, SOS 심박 기록을 포함해 **25개 테이블**을 생성한다. 새 DB는 전체 스키마로 생성하고, 기존 DB는 적용하지 않은 변경 파일만 실행한다.
 
-## 공통 시설 정책으로 전환
+## 연령별 경로 정책
 
-현재 정책은 두 연령대에 CCTV 0.02·가로등 0.04·경찰시설 0.04·나머지 0을 적용하고 전체 보너스를 0.10으로 제한한다. 연령별 시설 배수와 도로망 Min-Max 정규화는 제거했다. 자세한 근거·한계는 [계산 설명](route-age-weights.md), 현장 검증은 [정책 비교 계획](route-weight-evaluation.md)을 참고한다.
+현재 정책은 **FACILITY_IMAGE_V5**다. 경찰시설·편의점·소방서를 역할 구분 없이 같은 도움 요청 시설로 묶고 가장 가까운 한 곳을 평가한다. 14세 미만은 시설 접근성과 위험 회피를 더 중시한다. 이미지 분석 결과가 있는 위치에는 이미지 위험도를 반영한다. 도로망 Min-Max 정규화는 사용하지 않는다. 자세한 계산과 한계는 [계산 설명](route-age-weights.md), 현장 검증은 [정책 비교 계획](route-weight-evaluation.md)을 참고한다.
 
-기존 DB의 경로 가중치 적용 순서는 `09_route_age_weights.sql` → `10_common_route_weights.sql` → **`11_police_route_weights.sql`**이다. 이미 10까지 적용했으면 11만 실행한다. 10과 11은 각각 이전 값을 `route_weight_policy_history`에 백업한 뒤 최초 1회 정책을 적용하며, 재실행으로 조정값을 덮어쓰지 않는다. 백엔드와 앱을 함께 배포한다.
+기존 DB의 경로 가중치 적용 순서는 `09_route_age_weights.sql` → `10_common_route_weights.sql` → `11_police_route_weights.sql` → `12_age_route_weights.sql` → **`13_facility_image_policy.sql`**이다. 이미 12까지 적용했으면 13만 실행한다. 10~13은 각각 이전 값을 `route_weight_policy_history`에 백업한 뒤 최초 1회 정책을 적용하며, 재실행으로 조정값을 덮어쓰지 않는다. 백엔드와 앱을 함께 업데이트한다. 이전 버전의 0.10 합계 검사는 새 정책을 거부한다.
 
 | 시설 | 만 14세 미만 | 만 14세 이상 |
 |---|---:|---:|
-| 방범 목적 CCTV | 0.02 | 0.02 |
-| 가로등 | 0.04 | 0.04 |
-| 경찰시설 | 0.04 | 0.04 |
-| 비상벨·편의점·소방서 | 0 | 0 |
+| 방범 목적 CCTV | 0.04 | 0.04 |
+| 가로등 | 0.06 | 0.06 |
+| 경찰시설·편의점·소방서 중 가장 가까운 한 곳 | 0.30 | 0.20 |
+| 비상벨 (위치 데이터 미연동) | 0 | 0 |
+| 실제 가능한 보너스 합계 | 0.40 | 0.30 |
+| 이미지 위험 감점 계수 | 0.15 | 0.15 |
+| 안전 경로 탐색 강도 | 0.85 | 0.55 |
 
-각 가중치에는 시설까지의 거리와 위험구역 감점에 따른 감소 계수를 곱한다. 현재는 두 연령대에 같은 값을 적용하며, 이 수치는 검증된 안전 확률이 아닌 서비스의 초기 정책값이다. `09_route_age_weights.sql`의 과거 연령별 값으로 배포하지 않도록 11까지 적용한다.
+각 시설 가중치에는 시설까지의 거리와 위험 감점에 따른 감소 계수를 곱한다. 세 도움 시설의 DB 가중치는 같지만 동시에 더하지 않는다. 유효 예산은 `CCTV + 조명 + 도움 시설 한 곳`으로 계산한다. 탐색 강도는 별도로 경로 비용에 적용한다. 수치는 실험용 정책이며 검증된 연령별 안전 효과가 아니다. 같은 길이 두 기준에서 모두 유리하면 경로는 같을 수 있다. 비회원은 14세 이상 기본값을 사용한다.
+
+경로용 시설은 지도 화면과 별도로 전체 도로 탐색 범위에서 조회하며, 마커용 편의점 20개 제한을 적용하지 않는다. 카카오 장소 분류로 경찰 교육기관·협회와 소방설비 업체를 제외한다. 파출소 방문을 강제하는 방식은 아니므로 기존 길의 도움 시설 접근성과 우회 거리에 따라 최단·안전 경로가 같을 수 있다.
+
+앱은 기존 `GET /api/road-images`의 `imageRisk`(0~1, 높을수록 위험)를 조회해 촬영 위치에서 도로까지 50m 이내에 반영한다. 이미지가 없으면 이미지 감점은 0이며, API 실패 시 안내 후 시설·환경 데이터로 계산한다. 이미지 데이터는 별도로 DB에 적재되어 있어야 한다. 이 변경은 이미지 파일을 새로 분석하거나 데이터를 자동 적재하지 않는다.
 
 ## 경로 연령대별 가중치 (2026-11-13)
 
-`09_route_age_weights.sql`은 `08_sos_location_log.sql`과 별개이며, 데이터 삭제 없이 `users.birth_date`, `route.safety_age_band`, `route_facility_weight`를 추가한다. 여러 번 실행해도 이미 조정한 가중치를 덮어쓰지 않는다. 현재 공통 가중치로 전환하려면 이어서 10과 11을 실행한다.
+`09_route_age_weights.sql`은 `08_sos_location_log.sql`과 별개이며, 데이터 삭제 없이 `users.birth_date`, `route.safety_age_band`, `route_facility_weight`를 추가한다. 여러 번 실행해도 이미 조정한 가중치를 덮어쓰지 않는다. 현재 정책으로 전환하려면 이어서 10~13을 실행한다.
 
 경로 가중치는 `UNDER_14`(만 14세 미만), `AGE_14_PLUS`(만 14세 이상)의 두 종류다. 서버가 한국 날짜와 생년월일로 계산하며, `ADULT/MINOR` 회원 유형 및 그 보호자 규칙은 독립적으로 유지한다. 기존 계정의 생년월일과 기존 경로의 연령대는 알 수 없으므로 NULL로 남긴다.
 
@@ -37,7 +44,7 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 |---|---|
 | `01_full_schema.sql` | 빈 DB에 25개 테이블 생성 (SOS 위치·심박 기록, 경로 가중치·정책 전환 이력 포함) |
 | `02_migrate_supabase_v1_to_v3.sql` | v1 테이블 10개를 2026-10-15 기준 v3로 변경. 이후 변경은 별도 적용 |
-| `03_seed_base.sql` | 사용자 유형(ADULT/MINOR), 시설 유형 코드, 현재 공통 경로 가중치 입력. 기존 값은 유지 |
+| `03_seed_base.sql` | 사용자 유형(ADULT/MINOR), 시설 유형 코드, 현재 연령별 경로 가중치 입력. 기존 값은 유지 |
 | `04_enable_rls.sql` | (선택) Supabase REST API로 테이블을 읽지 못하게 RLS 켜기 |
 | `05_constraint_tests.sql` | 제약조건 검사. 테스트용 DB에서만 실행 (끝나면 ROLLBACK) |
 | `06_backfill_primary_guardian.sql` | 기존 사용자에게 대표 보호자 지정 (2026-10-20, 1회) |
@@ -45,11 +52,13 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 | `08_wearable_connection_20261111.sql` | 워치 연결 인덱스·컬럼 설명 (2026-11-11, **Supabase 적용 필요**) |
 | `08_sos_location_log.sql` | SOS 위치 로그 생성 및 세션 ID·기록 시각·정확도·인덱스 추가 |
 | `09_erd_20261113.sql` | `bpm_log` 추가, `emergency_event.lat/lng`를 `sos_log`로 옮긴 후 삭제. 해당 백엔드와 함께 적용 |
-| `09_route_age_weights.sql` | 생년월일, 경로 연령대 스냅샷, 과거 연령별 시설 가중치 추가. 이어서 10·11 적용 |
+| `09_route_age_weights.sql` | 생년월일, 경로 연령대 스냅샷, 과거 연령별 시설 가중치 추가. 이어서 10~13 적용 |
 | `10_common_route_weights.sql` | 이전 설정 백업 후 연령 공통 시설 가중치로 전환, 전환 이력 기록 |
 | `11_police_route_weights.sql` | 경찰시설 0.04를 포함하도록 공통 예산 재배분, 이전 값 백업 |
+| `12_age_route_weights.sql` | 연령별 시설 비중 적용, 이전 값 백업. 두 연령대 합계는 각각 0.10 유지 |
+| `13_facility_image_policy.sql` | 현재 정책: 도움 시설 동일 가중치, 연령별 접근성 강화. 이미지 분석은 기존 API와 테이블 사용 |
 | `tests/route_age_weights.sql` | 생년월일·경로 연령대·시설 가중치 제약 검사. 테스트 DB에서 실행, 마지막에 ROLLBACK |
-| `tests/common_route_weights.sql` | 현재 초기 가중치·연령대별 합계 검사. 초기값 상태의 테스트 DB에서 실행, 마지막에 ROLLBACK |
+| `tests/common_route_weights.sql` | 현재 연령별 초기 가중치·공통 예산 검사. 초기값 상태의 테스트 DB에서 실행, 마지막에 ROLLBACK |
 | `route-age-weights.md` | 경로 가중치 계산식, API·앱 흐름, 정책의 근거와 한계 |
 | `route-weight-evaluation.md` | 공통 정책·과거 정책·향후 연령 보정 정책 비교 계획 |
 | `build/` | `02`를 `01`에서 생성하는 도구. 현재 `02`는 과거 v1 전환용이므로 자동 재생성하지 않음 |
@@ -59,7 +68,7 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 1. Supabase 대시보드에서 백업과 기존 적용 내역을 확인한다. 이미 v3인 DB에는 `02_migrate_supabase_v1_to_v3.sql`을 실행하지 않는다.
 2. 워치 연결 변경이 누락되어 있으면 `08_wearable_connection_20261111.sql`을 실행한다.
 3. `08_sos_location_log.sql` → `09_erd_20261113.sql` 순서로 SOS 변경을 적용한다. 이미 적용한 파일은 생략한다.
-4. `09_route_age_weights.sql` → `10_common_route_weights.sql` → `11_police_route_weights.sql` 순서로 경로 변경을 적용한다. 이미 적용한 단계는 생략한다.
+4. `09_route_age_weights.sql` → `10_common_route_weights.sql` → `11_police_route_weights.sql` → `12_age_route_weights.sql` → `13_facility_image_policy.sql` 순서로 경로 변경을 적용한다. 이미 적용한 단계는 생략한다.
 5. 필요하면 `03_seed_base.sql`로 누락된 초기값을 넣고, RLS를 사용하는 환경은 `04_enable_rls.sql`의 주의 사항을 확인한 뒤 적용한다.
 6. 변경에 맞는 백엔드와 앱을 함께 배포하고, 백엔드의 `ddl-auto=validate` 통과를 확인한다.
 
@@ -67,7 +76,7 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 
 ## v1 DB에서 처음 이전하는 경우
 
-`02_migrate_supabase_v1_to_v3.sql` → `09_route_age_weights.sql` → `03_seed_base.sql` → `06_backfill_primary_guardian.sql`을 실행한 뒤, 누락된 `07_emergency_sos_20261026.sql`과 위의 기존 v3 변경을 적용한다. 현재 `03`은 `route_facility_weight`에도 값을 넣으므로, 이 테이블을 만드는 `09_route_age_weights.sql`을 먼저 실행해야 한다. 경로 정책 전환은 10과 11까지 완료한다.
+`02_migrate_supabase_v1_to_v3.sql` → `09_route_age_weights.sql` → `03_seed_base.sql` → `06_backfill_primary_guardian.sql`을 실행한 뒤, 누락된 `07_emergency_sos_20261026.sql`과 위의 기존 v3 변경을 적용한다. 현재 `03`은 `route_facility_weight`에도 값을 넣으므로, 이 테이블을 만드는 `09_route_age_weights.sql`을 먼저 실행해야 한다. 경로 정책 전환은 10~13까지 완료한다.
 
 `02`는 2026-10-15 기준의 전환 스크립트다. 삭제 후 재생성하는 `route`, `route_point`, `route_segment`, `safety_facility`, `segment_facility`에 데이터가 있거나 새로 만들 테이블이 이미 있으면 중단한다. 한 트랜잭션이므로 중간 실패 시 해당 파일의 변경은 취소된다. `07`은 재실행용 파일이 아니므로 적용 여부를 확인한다. `road_image_analysis`는 `02`에 포함되지 않으며, 필요하면 `01`의 해당 정의를 별도로 적용한다.
 
@@ -75,7 +84,7 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 
 `01_full_schema.sql` → `03_seed_base.sql` → (선택) `04_enable_rls.sql`
 
-전체 스키마에 최신 변경이 포함되어 있으므로 새 DB에는 06~11 변경 파일을 추가로 실행할 필요가 없다. 초기값 상태의 테스트 DB에서 `05_constraint_tests.sql`, `tests/route_age_weights.sql`, `tests/common_route_weights.sql`을 실행해 제약과 가중치를 확인할 수 있다.
+전체 스키마와 초기값에 최신 변경이 포함되어 있으므로 새 DB에는 06~13 변경 파일을 추가로 실행할 필요가 없다. 초기값 상태의 테스트 DB에서 `05_constraint_tests.sql`, `tests/route_age_weights.sql`, `tests/common_route_weights.sql`을 실행해 제약과 가중치를 확인할 수 있다.
 
 ## 02 생성 도구
 
@@ -88,7 +97,7 @@ python3 build/build_migration.py .
 ## 2026-10-26 변경
 
 - `emergency_event.resolved_by_user_id` 추가 (FK → users, 종료한 계정, 자동 종료면 NULL), `emergency_event_log.event_type` CHECK 확정 → `07`로 Supabase 적용 완료. `01`에도 반영.
-- `road_image_analysis` (AI 도로 이미지 분석 결과): 팀에서 Supabase에 직접 생성. 다른 테이블과 FK 없음, 백엔드 엔티티 없음. `01` 8절에 컬럼·타입만 옮겨 둠 (NULL 허용·기본값은 실제 테이블과 다를 수 있음).
+- `road_image_analysis` (AI 도로 이미지 분석 결과): 팀에서 Supabase에 직접 생성. 다른 테이블과 FK 없음. 현재는 백엔드 엔티티와 조회 API가 있고 앱이 경로 점수에 분석 결과를 반영한다. `01` 8절의 NULL 허용·기본값은 실제 테이블과 다를 수 있으며, 별도 생성 정의는 `backend/sql/road_image_analysis.sql`에 있다.
 - `road_image_analysis`는 `04_enable_rls.sql`에 넣지 않았음. AI 쪽이 Supabase REST API(anon 키)로 이 테이블을 읽고 쓴다면 RLS를 켜는 순간 막히므로, 접근 방식 확인 후 결정.
 - `02`는 v1 → v3 전환용이라 다시 만들지 않음. `build/`로 `02`를 재생성하면 이번 변경이 섞일 수 있으니 실행하지 않음.
 

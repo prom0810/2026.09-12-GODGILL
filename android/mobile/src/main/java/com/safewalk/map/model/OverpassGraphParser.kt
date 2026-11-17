@@ -60,6 +60,8 @@ internal class OverpassGraphParser {
                 securityLightSites = safetyData.securityLightSites,
                 facilities = safetyData.facilities,
                 weights = safetyData.weights,
+                roadImages = safetyData.roadImages,
+                segment = Pair(from, to),
             )
             rawEdges += RawEdge(fromId, toId, distance, breakdown)
         }

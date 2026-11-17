@@ -1,6 +1,7 @@
 package com.safewalk.map.model
 
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
@@ -18,12 +19,19 @@ data class Facility(
 )
 
 class NearbyFacilitySearch(private val apiKey: String) {
-    fun search(bounds: WmsBounds): List<Facility> {
+    fun search(bounds: WmsBounds, forRoute: Boolean = false): List<Facility> {
         val facilities = buildList {
-        addAll(searchKeyword("경찰", FacilityType.SECURITY, bounds))
-        addAll(searchCategory("CS2", FacilityType.CONVENIENCE_STORE, bounds))
-        addAll(searchKeyword("소방", FacilityType.FIRE, bounds))
+            addAll(searchKeyword("경찰", FacilityType.SECURITY, bounds))
+            addAll(searchCategory("CS2", FacilityType.CONVENIENCE_STORE, bounds))
+            addAll(searchKeyword("소방서", FacilityType.FIRE, bounds))
+            addAll(searchKeyword("119안전센터", FacilityType.FIRE, bounds))
         }.distinctBy { it.id.ifBlank { "${it.type}:${it.latitude}:${it.longitude}" } }
+        return selectFacilities(facilities, bounds, forRoute)
+    }
+
+    internal fun selectFacilities(facilities: List<Facility>, bounds: WmsBounds, forRoute: Boolean): List<Facility> {
+        // 표시용 20개 제한을 경로 평가에 적용하면 지도 중심에서 먼 도움 시설이 사라진다.
+        if (forRoute) return facilities
         val centerLatitude = (bounds.south + bounds.north) / 2
         val centerLongitude = (bounds.west + bounds.east) / 2
         val stores = facilities.asSequence()
@@ -94,18 +102,7 @@ class NearbyFacilitySearch(private val apiKey: String) {
                 val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 val root = JSONObject(body)
                 val documents = root.getJSONArray("documents")
-                repeat(documents.length()) { index ->
-                    val item = documents.getJSONObject(index)
-                    results += Facility(
-                        id = item.optString("id"),
-                        type = type,
-                        name = item.getString("place_name"),
-                        address = item.optString("road_address_name")
-                            .ifBlank { item.optString("address_name") },
-                        latitude = item.getString("y").toDouble(),
-                        longitude = item.getString("x").toDouble(),
-                    )
-                }
+                results += parseFacilities(documents, type)
                 if (root.getJSONObject("meta").getBoolean("is_end")) break
             } finally {
                 connection.disconnect()
@@ -118,5 +115,23 @@ class NearbyFacilitySearch(private val apiKey: String) {
 
     companion object {
         private const val MAX_CONVENIENCE_STORES = 20
+
+        internal fun parseFacilities(documents: JSONArray, type: FacilityType): List<Facility> =
+            (0 until documents.length()).mapNotNull { index ->
+                val item = documents.getJSONObject(index)
+                val categories = item.optString("category_name").split('>').map(String::trim)
+                val publicAgency = categories.firstOrNull() == "사회,공공기관"
+                val valid = when (type) {
+                    FacilityType.SECURITY -> publicAgency && categories.any { it in setOf("경찰청", "경찰서", "파출소", "지구대", "치안센터") }
+                    FacilityType.FIRE -> publicAgency && categories.any { it in setOf("소방서", "소방본부", "119안전센터", "119지역대", "119구조대") }
+                    FacilityType.CONVENIENCE_STORE -> item.optString("category_group_code") == "CS2" || "편의점" in categories
+                }
+                if (!valid) return@mapNotNull null
+                val latitude = item.optString("y").toDoubleOrNull() ?: return@mapNotNull null
+                val longitude = item.optString("x").toDoubleOrNull() ?: return@mapNotNull null
+                if (!latitude.isFinite() || latitude !in -90.0..90.0 || !longitude.isFinite() || longitude !in -180.0..180.0) return@mapNotNull null
+                Facility(item.optString("id"), type, item.getString("place_name"),
+                    item.optString("road_address_name").ifBlank { item.optString("address_name") }, latitude, longitude)
+            }
     }
 }

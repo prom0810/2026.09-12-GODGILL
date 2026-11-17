@@ -576,6 +576,6 @@ CREATE TABLE road_image_analysis (
     model_version                VARCHAR,
     analyzed_at                  TIMESTAMPTZ
 );
-COMMENT ON TABLE road_image_analysis IS 'AI 도로 이미지 분석 결과(학습·위험도 산출용). 이미지 파일은 image_name으로만 참조. 백엔드 엔티티 없음';
+COMMENT ON TABLE road_image_analysis IS 'AI 도로 이미지 분석 결과. 백엔드 조회 API와 앱 경로 위험도 계산에서 사용. 이미지 파일은 image_name으로 참조';
 
 COMMIT;

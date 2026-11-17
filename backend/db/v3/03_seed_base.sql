@@ -1,6 +1,6 @@
 -- =====================================================================
 -- GODGILL DB v3 — 기본 코드 데이터 (여러 번 실행해도 안전)
--- 01 또는 02 실행 후에 실행합니다.
+-- 새 DB는 01 이후, v1 이전은 02 + 09_route_age_weights 이후 실행합니다.
 -- =====================================================================
 
 BEGIN;
@@ -32,12 +32,12 @@ ON CONFLICT (type_name) DO NOTHING;
 -- 경로 가중치 초기값. 기존 회원 유형별 facility_type_weight와 별개로 사용한다.
 -- 수치는 서비스 초기 설정이며, 재실행해도 조정된 값을 덮어쓰지 않는다.
 INSERT INTO route_facility_weight (age_band, facility_type, weight) VALUES
-    ('UNDER_14', 'CCTV', 0.02), ('UNDER_14', 'STREET_LIGHT', 0.04),
-    ('UNDER_14', 'POLICE', 0.04), ('UNDER_14', 'EMERGENCY_BELL', 0.00),
-    ('UNDER_14', 'CONVENIENCE_STORE', 0.00), ('UNDER_14', 'FIRE_STATION', 0.00),
-    ('AGE_14_PLUS', 'CCTV', 0.02), ('AGE_14_PLUS', 'STREET_LIGHT', 0.04),
-    ('AGE_14_PLUS', 'POLICE', 0.04), ('AGE_14_PLUS', 'EMERGENCY_BELL', 0.00),
-    ('AGE_14_PLUS', 'CONVENIENCE_STORE', 0.00), ('AGE_14_PLUS', 'FIRE_STATION', 0.00)
+    ('UNDER_14', 'CCTV', 0.04), ('UNDER_14', 'STREET_LIGHT', 0.06),
+    ('UNDER_14', 'POLICE', 0.30), ('UNDER_14', 'EMERGENCY_BELL', 0.00),
+    ('UNDER_14', 'CONVENIENCE_STORE', 0.30), ('UNDER_14', 'FIRE_STATION', 0.30),
+    ('AGE_14_PLUS', 'CCTV', 0.04), ('AGE_14_PLUS', 'STREET_LIGHT', 0.06),
+    ('AGE_14_PLUS', 'POLICE', 0.20), ('AGE_14_PLUS', 'EMERGENCY_BELL', 0.00),
+    ('AGE_14_PLUS', 'CONVENIENCE_STORE', 0.20), ('AGE_14_PLUS', 'FIRE_STATION', 0.20)
 ON CONFLICT (age_band, facility_type) DO NOTHING;
 
 COMMIT;

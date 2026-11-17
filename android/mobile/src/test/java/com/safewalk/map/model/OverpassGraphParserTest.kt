@@ -52,7 +52,7 @@ class OverpassGraphParserTest {
                 .put(org.json.JSONObject().put("type", "way").put("id", 11).put("nodes", org.json.JSONArray(listOf(3, 4))))
         }
         val after = parser.parse(expanded.toString(), data)
-        assertEquals(.52, before.adjacency.getValue("1").single().safetyScore, 1e-9)
+        assertEquals(.54, before.adjacency.getValue("1").single().safetyScore, 1e-9)
         assertEquals(before.adjacency.getValue("1").single().safetyScore,
             after.adjacency.getValue("1").single().safetyScore, 1e-9)
     }

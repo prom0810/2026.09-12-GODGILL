@@ -7,15 +7,15 @@ import kotlin.math.sqrt
 
 /**
  * 도로 구간(edge)의 안전도 점수를 계산한다.
- * MapActivity가 이미 지도 화면 표시를 위해 불러온 CCTV·보안등·안전시설 데이터를
- * 그대로 재사용하기 때문에 이 계산 자체는 추가 네트워크 요청이 필요 없다.
+ * 지도 시설 데이터와 계산 전에 조회한 이미지 분석 결과를 사용한다.
+ * 이 계산 자체는 추가 네트워크 요청을 하지 않는다.
  *
  * 시설 존재는 제한적인 환경 지표다. 실제 조도·촬영 범위·범죄 확률로 해석하지 않는다.
  * 고정 기준 점수 = clamp(0.5 - 위험감점 + 제한된 근접 보너스, 0, 1).
  *
- * 점수 내역([ScoreBreakdown]: 위험구역 감점 합, 보너스를 준 시설)은 안내 시작 시 서버에 함께 저장된다
+ * 점수 내역([ScoreBreakdown]: 위험구역·이미지 감점 합, 보너스를 준 시설)은 안내 시작 시 서버에 함께 저장된다
  * (route_segment.risk_score, segment_facility).
- * (브이월드 개방감·조도 항은 이 프로젝트에 해당 데이터가 없어 제외 — 향후 과제)
+ * 이미지의 개별 검출 항목은 imageRisk에 다시 더하지 않아 중복 감점을 피한다.
  */
 object RouteSafetyScorer {
 
@@ -42,13 +42,15 @@ object RouteSafetyScorer {
     private const val CCTV_BOOST_RADIUS_M = 150.0
     private const val SECURITY_LIGHT_BOOST_RADIUS_M = 100.0
     private const val FACILITY_BOOST_RADIUS_M = 150.0
+    private const val IMAGE_RADIUS_M = 50.0
+    private const val IMAGE_RISK_WEIGHT = 0.15
     private const val NEUTRAL_SCORE = 0.5
 
     /**
      * 구간 점수 계산 결과와 그 내역.
      *
      * @param raw 고정 기준 점수. 값이 같으면 다른 도로가 추가되어도 점수가 같다.
-     * @param riskPenalty 위험구역 감점의 합 (서버 route_segment.risk_score로 저장)
+     * @param riskPenalty 목업 위험구역과 이미지 위험 감점의 합 (서버 route_segment.risk_score로 저장)
      * @param facilities 보너스를 준 시설 (서버 segment_facility로 저장)
      */
     data class ScoreBreakdown(
@@ -67,7 +69,8 @@ object RouteSafetyScorer {
         securityLightSites: List<SecurityLightSite>,
         facilities: List<Facility>,
         weights: RouteSafetyWeights = RouteSafetyWeights.DEFAULT,
-    ): Double = score(midLat, midLon, cctvSites, securityLightSites, facilities, weights).raw
+        roadImages: List<RoadImageObservation> = emptyList(),
+    ): Double = score(midLat, midLon, cctvSites, securityLightSites, facilities, weights, roadImages).raw
 
     /** [rawSafetyScore]와 같은 계산을 하면서, 감점·시설별 보너스 내역도 함께 돌려준다. */
     fun score(
@@ -77,6 +80,8 @@ object RouteSafetyScorer {
         securityLightSites: List<SecurityLightSite>,
         facilities: List<Facility>,
         weights: RouteSafetyWeights = RouteSafetyWeights.DEFAULT,
+        roadImages: List<RoadImageObservation> = emptyList(),
+        segment: Pair<RouteNode, RouteNode>? = null,
     ): ScoreBreakdown {
         var riskPenalty = 0.0
         for (zone in dangerZones) {
@@ -86,6 +91,8 @@ object RouteSafetyScorer {
                 riskPenalty += zone.severity * (1.0 - dist / zone.radiusM)
             }
         }
+        // 이미지는 촬영 위치에서 도로 구간까지의 거리로 매칭한다. 긴 간선도 중점만으로 누락하지 않는다.
+        riskPenalty += imageRiskPenalty(midLat, midLon, roadImages, segment)
 
         val applied = mutableListOf<AppliedFacility>()
 
@@ -121,14 +128,13 @@ object RouteSafetyScorer {
             }
         }
 
-        // 시설 종류마다 가장 가까운 1곳을 평가한다. 가까운 편의점 때문에 경찰시설이 누락되지 않게 한다.
-        for (sameType in facilities.groupBy { it.type }.values) {
-            val type = sameType.first().type.serverCode()
-            if (weights.bonus(type) == 0.0 || supportFactor == 0.0) continue
-            val facility = sameType.minByOrNull { haversineMeters(midLat, midLon, it.latitude, it.longitude) }
-                ?: continue
+        // 경찰·편의점·소방서는 역할을 나누지 않고 가장 가까운 한 곳만 반영한다.
+        facilities.filter { weights.bonus(it.type.serverCode()) > 0.0 }
+            .minWithOrNull(compareBy<Facility> { haversineMeters(midLat, midLon, it.latitude, it.longitude) }
+                .thenBy { it.id })?.let { facility ->
+            val type = facility.type.serverCode()
             val nearest = haversineMeters(midLat, midLon, facility.latitude, facility.longitude)
-            if (nearest < FACILITY_BOOST_RADIUS_M) {
+            if (nearest < FACILITY_BOOST_RADIUS_M && supportFactor > 0.0) {
                 applied += AppliedFacility(
                     type = facility.type.serverCode(),
                     lat = facility.latitude,
@@ -142,6 +148,38 @@ object RouteSafetyScorer {
 
         val raw = fixedScore(riskPenalty, applied.sumOf { it.appliedScore })
         return ScoreBreakdown(raw = raw, riskPenalty = riskPenalty, facilities = applied)
+    }
+
+    private fun imageRiskPenalty(
+        lat: Double,
+        lon: Double,
+        observations: List<RoadImageObservation>,
+        segment: Pair<RouteNode, RouteNode>?,
+    ): Double {
+        val distances = observations.asSequence().filter { it.isValid }.map { image ->
+            image to if (segment == null) haversineMeters(lat, lon, image.latitude, image.longitude)
+                else distanceToSegment(image, segment.first, segment.second)
+        }.filter { it.second < IMAGE_RADIUS_M }.toList()
+        val nearestDistance = distances.minOfOrNull { it.second } ?: return 0.0
+        // 도로와의 거리 차이가 1m 이내인 관측은 가장 큰 위험값을 사용한다.
+        // 같은 지점의 사진 수가 많다는 이유로 감점을 누적하지 않는다.
+        return distances.filter { it.second <= nearestDistance + 1.0 }.maxOf { (image, distance) ->
+            IMAGE_RISK_WEIGHT * image.imageRisk * (1.0 - distance / IMAGE_RADIUS_M)
+        }
+    }
+
+    private fun distanceToSegment(image: RoadImageObservation, from: RouteNode, to: RouteNode): Double {
+        // 50m 근방 매칭용 국소 평면 근사. 도로 양 끝점 사이로 투영하므로 먼 연장선은 매칭하지 않는다.
+        val scaleX = 111_320.0 * cos(Math.toRadians(image.latitude))
+        val ax = (from.lon - image.longitude) * scaleX
+        val ay = (from.lat - image.latitude) * 111_320.0
+        val bx = (to.lon - image.longitude) * scaleX
+        val by = (to.lat - image.latitude) * 111_320.0
+        val dx = bx - ax
+        val dy = by - ay
+        val lengthSquared = dx * dx + dy * dy
+        val t = if (lengthSquared == 0.0) 0.0 else (-(ax * dx + ay * dy) / lengthSquared).coerceIn(0.0, 1.0)
+        return sqrt((ax + t * dx) * (ax + t * dx) + (ay + t * dy) * (ay + t * dy))
     }
 
     /** 앱 시설 종류 → 서버 segment_facility.facility_type 코드 */
