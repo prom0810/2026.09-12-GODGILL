@@ -840,6 +840,26 @@ M5StickC(CUSTOM)는 기기 도착 후 연결 방식을 정한다 — 테이블·
 - API 테스트: `powershell -ExecutionPolicy Bypass -File .\http\wearable-test.ps1` (26개)
 - DB 제약 테스트: `backend/db/v3/05_constraint_tests.sql` (34개)
 
+## 내 제보 목록 — 2026-11-18 (backend)
+
+마이페이지에서 내가 쓴 제보와 처리 결과를 볼 수 있게 하는 API. DB 변경 없음.
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/risk-reports/me?page=0&size=20` | 내가 쓴 제보 (최신순). 응답 형태는 `GET /api/risk-reports`와 같다 (`items`, `page`, `size`, `hasNext`) |
+
+- 커뮤니티 목록과 달리 **반려(REJECTED)된 제보도 포함**한다. `status`로 처리 결과를 보여 주면 된다 (PENDING 확인 중 / APPROVED 지도 반영 / REJECTED 반려)
+- 익명으로 쓴 제보도 나온다 (`mine: true`, `authorName`은 "익명")
+- `size`는 1~50 (벗어나면 400), JWT 필요
+- 반려 사유는 저장하는 곳이 없어 아직 없다 (승인·반려 기능을 만들 때 추가)
+- 수정한 파일: `report/RiskReportController`, `RiskReportService`, `RiskReportRepository`
+- 테스트: `http/risk-report-image-test.ps1` 20~25번, 단위 테스트 `RiskReportServiceTest`. 같은 스크립트의 12번은 실제 동작(다른 사용자도 반려 안 된 제보는 볼 수 있음)에 맞게 200으로 고쳤다
+
+### ⚠ 프론트(Android) 작업
+- 마이페이지에 "내 제보 ›" 버튼 (로그인 시) → 내 제보 목록 화면
+- 카드: 유형, 상태(확인 중 / 지도 반영 / 반려), 작성 시각, 내용 요약, 사진. 탭하면 기존 제보 상세 화면(`ReportDetailActivity`)으로
+- 맨 아래 "더 보기"로 다음 페이지 (`hasNext`)
+
 ## 다운받아 실행할 때 확인/수정할 것
 
 - **android** — `local.properties`의 `BACKEND_BASE_URL`을 실행할 PC의 로컬 네트워크 IP로

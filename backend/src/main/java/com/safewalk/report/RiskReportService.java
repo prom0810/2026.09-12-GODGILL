@@ -18,7 +18,11 @@ import org.springframework.web.multipart.MultipartFile;
  *  - 사진 추가·삭제는 본인 제보이면서 아직 처리 전(PENDING)일 때만 가능 (400)
  *  - 다른 사용자의 제보는 없는 것과 같이 404로 응답
  *
- * 승인/반려(관리자)와 제보 목록 조회는 아직 없다.
+ * 목록은 두 가지다.
+ *  - 커뮤니티 목록 (GET /api/risk-reports): 반려된 제보를 뺀 모든 사용자의 제보
+ *  - 내 제보 목록 (GET /api/risk-reports/me): 내가 쓴 제보 전체. 반려된 제보도 포함해 처리 결과를 확인할 수 있다
+ *
+ * 승인/반려(관리자)는 아직 없다.
  */
 @Service
 public class RiskReportService {
@@ -80,15 +84,36 @@ public class RiskReportService {
     @Transactional(readOnly = true)
     public RiskReportPageResponse getReports(Long userId, int page, int size) {
         userService.getActiveUser(userId);
+        validatePage(page, size);
+        Slice<RiskReport> reports = reportRepository.findByStatusNotOrderByCreatedAtDescReportIdDesc(
+                ReportStatus.REJECTED,
+                PageRequest.of(page, size));
+        return toPage(reports, userId, page, size);
+    }
+
+    /**
+     * GET /api/risk-reports/me — 내가 쓴 제보를 최신순으로 조회한다 (마이페이지 "내 제보").
+     * 커뮤니티 목록과 달리 반려된 제보도 포함하고, 익명으로 쓴 제보도 나온다(mine=true).
+     */
+    @Transactional(readOnly = true)
+    public RiskReportPageResponse getMyReports(Long userId, int page, int size) {
+        userService.getActiveUser(userId);
+        validatePage(page, size);
+        Slice<RiskReport> reports = reportRepository.findByUser_UserIdOrderByCreatedAtDescReportIdDesc(
+                userId, PageRequest.of(page, size));
+        return toPage(reports, userId, page, size);
+    }
+
+    private static void validatePage(int page, int size) {
         if (page < 0) {
             throw new IllegalArgumentException("page는 0 이상이어야 합니다.");
         }
         if (size < 1 || size > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("size는 1~" + MAX_PAGE_SIZE + " 사이여야 합니다.");
         }
-        Slice<RiskReport> reports = reportRepository.findByStatusNotOrderByCreatedAtDescReportIdDesc(
-                ReportStatus.REJECTED,
-                PageRequest.of(page, size));
+    }
+
+    private RiskReportPageResponse toPage(Slice<RiskReport> reports, Long userId, int page, int size) {
         List<RiskReportResponse> items = reports.getContent().stream()
                 .map(report -> toResponse(report, userId))
                 .toList();
