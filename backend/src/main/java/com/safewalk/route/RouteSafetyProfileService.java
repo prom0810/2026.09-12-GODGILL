@@ -49,8 +49,8 @@ public class RouteSafetyProfileService {
             throw new IllegalStateException("비상벨은 위치 데이터 연동 전까지 가중치가 0이어야 합니다.");
         }
         // 세 도움 시설은 동시에 더하지 않는다. 실제 가능한 합계는 CCTV + 조명 + 가까운 도움 시설 한 곳이다.
-        if (weights.get("CCTV") + weights.get("STREET_LIGHT") + helpWeight > 0.40 + 1e-9) {
-            throw new IllegalStateException("환경·시설 보너스 합계는 0.40 이하여야 합니다.");
+        if (weights.get("CCTV") + weights.get("STREET_LIGHT") + helpWeight > 0.50 + 1e-9) {
+            throw new IllegalStateException("환경·시설 보너스 합계는 0.50 이하여야 합니다.");
         }
         return new RouteSafetyProfile(band, false, Map.copyOf(weights));
     }

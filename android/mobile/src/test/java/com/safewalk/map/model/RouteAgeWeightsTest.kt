@@ -6,7 +6,7 @@ import org.junit.Test
 
 class RouteAgeWeightsTest {
     private val under14 = RouteSafetyWeights(RouteSafetyWeights.DEFAULT.facilityWeights +
-        RouteSafetyWeights.HELP_FACILITY_TYPES.associateWith { .30 })
+        RouteSafetyWeights.HELP_FACILITY_TYPES.associateWith { .40 })
     private val age14Plus = RouteSafetyWeights.DEFAULT
 
     private fun profile(band: RouteAgeBand): RouteSafetyProfile = RouteSafetyProfile.fromJson(JSONObject()
@@ -16,7 +16,7 @@ class RouteAgeWeightsTest {
     @Test
     fun `child prioritizes help access while older profile avoids an excessive facility detour`() {
         val start = RouteNode("1", 36.8300, 127.1800)
-        val left = RouteNode("2", 36.8320, 127.1765)
+        val left = RouteNode("2", 36.8320, 127.1755)
         val right = RouteNode("3", 36.8320, 127.1822)
         val end = RouteNode("4", 36.8340, 127.1800)
         fun midpoint(a: RouteNode, b: RouteNode) = (a.lat + b.lat) / 2 to (a.lon + b.lon) / 2
@@ -38,13 +38,13 @@ class RouteAgeWeightsTest {
             {"type":"way","id":11,"nodes":[1,3,4]}]}"""
         val provider = RoadNetworkProvider(mirrors = emptyList(), bundledDataSource = BundledRoadNetworkDataSource { json })
         fun route(profile: RouteSafetyProfile) = RouteAStar.findRoute(
-            provider.buildGraph(cctv, lights, facilities, profile.weights), "1", "4", profile.safetyWeight,
+            provider.buildGraph(cctv, lights, facilities, profile.weights), "1", "4", profile.legacySafetyWeight,
         )!!
         val older = route(profile(RouteAgeBand.AGE_14_PLUS))
         val child = route(profile(RouteAgeBand.UNDER_14))
         assertEquals("3", older.segments.first().to.id)
         assertEquals("2", child.segments.first().to.id)
-        assertEquals(.30, child.segments.first().facilities.single().appliedScore, 1e-9)
+        assertEquals(.40, child.segments.first().facilities.single().appliedScore, 1e-9)
         assertEquals("CONVENIENCE_STORE", child.segments.first().facilities.single().type)
         assertTrue(child.totalDistanceMeters > older.totalDistanceMeters)
     }
@@ -56,15 +56,36 @@ class RouteAgeWeightsTest {
         val scores = FacilityType.values().map { type ->
             RouteSafetyScorer.score(36.83, 127.18, emptyList(), emptyList(), listOf(facility("one", type)), under14).raw
         }
-        scores.forEach { assertEquals(.80, it, 1e-9) }
+        scores.forEach { assertEquals(.90, it, 1e-9) }
         val all = listOf(facility("police", FacilityType.SECURITY, .0002),
             facility("store", FacilityType.CONVENIENCE_STORE), facility("fire", FacilityType.FIRE, .0001))
         val result = RouteSafetyScorer.score(36.83, 127.18, emptyList(), emptyList(), all, under14)
-        assertEquals(.80, result.raw, 1e-9)
+        assertEquals(.90, result.raw, 1e-9)
         assertEquals(1, result.facilities.size)
         assertEquals("CONVENIENCE_STORE", result.facilities.single().type)
-        assertEquals(.40, under14.effectiveBudget, 1e-9)
-        assertEquals(.30, age14Plus.effectiveBudget, 1e-9)
+        assertEquals(.50, under14.effectiveBudget, 1e-9)
+        assertEquals(.40, age14Plus.effectiveBudget, 1e-9)
+    }
+
+    @Test
+    fun `increased facility preference changes the route while shortest remains distance based`() {
+        // 도움 시설 쪽은 35% 길다. 이전 0.20에서는 조명·CCTV 쪽, 새 0.30에서는 시설 쪽을 선택한다.
+        val nodes = listOf("start", "help", "environment", "end").associateWith { RouteNode(it, 0.0, 0.0) }
+        fun graph(helpWeight: Double): RouteGraph {
+            val helpScore = RouteSafetyScorer.fixedScore(0.0, helpWeight)
+            val environmentScore = RouteSafetyScorer.fixedScore(0.0, age14Plus.bonus("CCTV") + age14Plus.bonus("STREET_LIGHT"))
+            return RouteGraph(nodes, mapOf(
+                "start" to listOf(RouteEdge("help", 67.5, helpScore), RouteEdge("environment", 50.0, environmentScore)),
+                "help" to listOf(RouteEdge("end", 67.5, helpScore)),
+                "environment" to listOf(RouteEdge("end", 50.0, environmentScore)),
+            ))
+        }
+        fun choice(graph: RouteGraph, weight: Double) = RouteAStar.findRoute(graph, "start", "end", weight)!!.segments.first().to.id
+        assertEquals("environment", choice(graph(.20), .55))
+        val current = graph(age14Plus.bonus("POLICE"))
+        assertEquals("help", choice(current, .55))
+        assertEquals("environment", choice(current, 0.0))
+        assertTrue(age14Plus.bonus("POLICE") > age14Plus.bonus("CCTV") + age14Plus.bonus("STREET_LIGHT"))
     }
 
     @Test
@@ -109,10 +130,10 @@ class RouteAgeWeightsTest {
             "detour" to listOf(edge("end", 70.0, 0.0)),
         ))
         fun route(weight: Double) = RouteAStar.findRoute(graph, "start", "end", weight)!!
-        assertEquals("short", route(profile(RouteAgeBand.AGE_14_PLUS).safetyWeight).segments.first().to.id)
-        assertEquals("detour", route(profile(RouteAgeBand.UNDER_14).safetyWeight).segments.first().to.id)
+        assertEquals("short", route(profile(RouteAgeBand.AGE_14_PLUS).legacySafetyWeight).segments.first().to.id)
+        assertEquals("detour", route(profile(RouteAgeBand.UNDER_14).legacySafetyWeight).segments.first().to.id)
         assertEquals("short", route(0.0).segments.first().to.id)
-        assertEquals(.55, RouteSafetyProfile(null, RouteSafetyWeights.DEFAULT).safetyWeight, 0.0)
+        assertEquals(.55, RouteSafetyProfile(null, RouteSafetyWeights.DEFAULT).legacySafetyWeight, 0.0)
     }
 
     @Test
@@ -120,7 +141,7 @@ class RouteAgeWeightsTest {
         val a = RouteNode("a", 36.83, 127.18)
         val b = RouteNode("b", 36.831, 127.18)
         val graph = RouteGraph(mapOf("a" to a, "b" to b), mapOf("a" to listOf(RouteEdge("b", 111.0, .5))))
-        assertEquals(RouteAStar.findRoute(graph, "a", "b", profile(RouteAgeBand.AGE_14_PLUS).safetyWeight),
-            RouteAStar.findRoute(graph, "a", "b", profile(RouteAgeBand.UNDER_14).safetyWeight))
+        assertEquals(RouteAStar.findRoute(graph, "a", "b", profile(RouteAgeBand.AGE_14_PLUS).legacySafetyWeight),
+            RouteAStar.findRoute(graph, "a", "b", profile(RouteAgeBand.UNDER_14).legacySafetyWeight))
     }
 }

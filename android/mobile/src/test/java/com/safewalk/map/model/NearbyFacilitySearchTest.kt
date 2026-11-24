@@ -6,6 +6,49 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NearbyFacilitySearchTest {
+    @Test
+    fun `route search subdivides overflowing areas and collects every page`() {
+        val bounds = WmsBounds(127.0, 36.0, 127.02, 36.02)
+        val places = (0 until 80).map { index ->
+            place("$index", "편의점", "가정,생활 > 편의점")
+                .put("x", 127.001 + index % 10 * .002)
+                .put("y", 36.001 + index / 10 * .0025)
+        }
+        val calls = mutableListOf<Pair<WmsBounds, Int>>()
+        val result = NearbyFacilitySearch("").collectFacilities(FacilityType.CONVENIENCE_STORE, bounds, true) { area, page ->
+            calls += area to page
+            val matches = places.filter { it.getDouble("x") in area.west..area.east && it.getDouble("y") in area.south..area.north }
+            val available = matches.take(45)
+            JSONObject().put("documents", JSONArray(available.drop((page - 1) * 15).take(15)))
+                .put("meta", JSONObject().put("total_count", matches.size).put("pageable_count", available.size)
+                    .put("is_end", page * 15 >= available.size))
+        }
+        assertEquals(80, result.size)
+        assertEquals(80, result.map { it.id }.toSet().size)
+        assertEquals(listOf(1), calls.filter { it.first == bounds }.map { it.second })
+        assertTrue(calls.any { it.first != bounds && it.second == 2 })
+    }
+
+    @Test
+    fun `duplicate facilities on tile boundaries are counted once`() {
+        val bounds = WmsBounds(127.0, 36.0, 127.02, 36.02)
+        val result = NearbyFacilitySearch("").collectFacilities(FacilityType.CONVENIENCE_STORE, bounds, true) { area, _ ->
+            val overflow = area == bounds
+            JSONObject().put("documents", JSONArray().put(place("same", "편의점", "가정,생활 > 편의점")))
+                .put("meta", JSONObject().put("total_count", if (overflow) 60 else 1)
+                    .put("pageable_count", if (overflow) 45 else 1).put("is_end", !overflow))
+        }
+        assertEquals(1, result.size)
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun `unresolved overflow fails instead of silently using incomplete facilities`() {
+        NearbyFacilitySearch("").collectFacilities(FacilityType.CONVENIENCE_STORE, RouteSearchArea.facilityBounds, true) { _, _ ->
+            JSONObject().put("documents", JSONArray()).put("meta", JSONObject()
+                .put("total_count", 100).put("pageable_count", 45).put("is_end", false))
+        }
+    }
+
     private fun place(id: String, name: String, category: String) = JSONObject()
         .put("id", id).put("place_name", name).put("category_name", category)
         .put("y", "36.8069940948302").put("x", "127.149558180884")

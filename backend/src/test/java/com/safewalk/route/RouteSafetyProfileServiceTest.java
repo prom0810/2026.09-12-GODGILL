@@ -53,8 +53,8 @@ class RouteSafetyProfileServiceTest {
     void fourteenYearOldMinorUsesAge14PlusDatabaseValues() {
         User user = user();
         user.setBirthDate(RouteAgeBand.today().minusYears(16));
-        Map<String, Double> values = Map.of("CCTV", .04, "STREET_LIGHT", .06, "POLICE", .20,
-                "EMERGENCY_BELL", .0, "CONVENIENCE_STORE", .20, "FIRE_STATION", .20);
+        Map<String, Double> values = Map.of("CCTV", .04, "STREET_LIGHT", .06, "POLICE", .30,
+                "EMERGENCY_BELL", .0, "CONVENIENCE_STORE", .30, "FIRE_STATION", .30);
         rows(RouteAgeBand.AGE_14_PLUS, values);
         RouteSafetyProfile profile = service.get(1L);
         assertThat(profile.birthDateRequired()).isFalse();
@@ -65,8 +65,8 @@ class RouteSafetyProfileServiceTest {
     @Test
     void childUsesItsOwnDatabasePreferences() {
         user().setBirthDate(RouteAgeBand.today().minusYears(10));
-        Map<String, Double> values = Map.of("CCTV", .04, "STREET_LIGHT", .06, "POLICE", .30,
-                "EMERGENCY_BELL", .0, "CONVENIENCE_STORE", .30, "FIRE_STATION", .30);
+        Map<String, Double> values = Map.of("CCTV", .04, "STREET_LIGHT", .06, "POLICE", .40,
+                "EMERGENCY_BELL", .0, "CONVENIENCE_STORE", .40, "FIRE_STATION", .40);
         rows(RouteAgeBand.UNDER_14, values);
         RouteSafetyProfile profile = service.get(1L);
         assertThat(profile.ageBand()).isEqualTo(RouteAgeBand.UNDER_14);
@@ -86,16 +86,16 @@ class RouteSafetyProfileServiceTest {
     @Test
     void rejectsConfigurationWhoseTotalWouldOverwhelmRiskPenalty() {
         user().setBirthDate(RouteAgeBand.today().minusYears(10));
-        rows(RouteAgeBand.UNDER_14, Map.of("CCTV", .05, "STREET_LIGHT", .06, "POLICE", .30,
-                "EMERGENCY_BELL", 0., "CONVENIENCE_STORE", .30, "FIRE_STATION", .30));
+        rows(RouteAgeBand.UNDER_14, Map.of("CCTV", .05, "STREET_LIGHT", .06, "POLICE", .40,
+                "EMERGENCY_BELL", 0., "CONVENIENCE_STORE", .40, "FIRE_STATION", .40));
         assertThatThrownBy(() -> service.get(1L)).isInstanceOf(IllegalStateException.class).hasMessageContaining("합계");
     }
 
     @Test
     void rejectsDifferentHelpFacilityRoles() {
         user().setBirthDate(RouteAgeBand.today().minusYears(10));
-        rows(RouteAgeBand.UNDER_14, Map.of("CCTV", .04, "STREET_LIGHT", .06, "POLICE", .30,
-                "EMERGENCY_BELL", 0., "CONVENIENCE_STORE", .20, "FIRE_STATION", .30));
+        rows(RouteAgeBand.UNDER_14, Map.of("CCTV", .04, "STREET_LIGHT", .06, "POLICE", .40,
+                "EMERGENCY_BELL", 0., "CONVENIENCE_STORE", .30, "FIRE_STATION", .40));
         assertThatThrownBy(() -> service.get(1L)).isInstanceOf(IllegalStateException.class).hasMessageContaining("같은 가중치");
     }
 }

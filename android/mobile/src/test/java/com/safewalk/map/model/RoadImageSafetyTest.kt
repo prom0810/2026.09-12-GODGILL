@@ -40,8 +40,8 @@ class RoadImageSafetyTest {
         val image = RoadImageObservation(1, latitude, longitude, .8)
         val help = Facility("help", FacilityType.FIRE, "시설", "", latitude, longitude)
         val observed = RouteSafetyScorer.score(latitude, longitude, emptyList(), emptyList(), listOf(help), roadImages = listOf(image))
-        assertEquals(.20 * (1 - .12), observed.facilities.single().appliedScore, 1e-9)
-        assertEquals(.5 - .12 + .20 * (1 - .12), observed.raw, 1e-9)
+        assertEquals(.30 * (1 - .12), observed.facilities.single().appliedScore, 1e-9)
+        assertEquals(.5 - .12 + .30 * (1 - .12), observed.raw, 1e-9)
     }
 
     @Test

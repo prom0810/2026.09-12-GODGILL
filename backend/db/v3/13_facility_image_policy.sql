@@ -2,6 +2,7 @@
 -- Their weights are alternatives, not additive: only the closest help facility contributes.
 -- Effective budgets: UNDER_14 = 0.04 + 0.06 + 0.30 = 0.40, AGE_14_PLUS = 0.30.
 -- The app separately consumes the existing /api/road-images imageRisk data. No new image schema.
+-- Historical V5 policy. Apply 14_help_facility_priority.sql for the stronger facility preference.
 BEGIN;
 LOCK TABLE route_facility_weight IN SHARE ROW EXCLUSIVE MODE;
 

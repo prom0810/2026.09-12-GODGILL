@@ -1,4 +1,4 @@
--- Apply 01 + 03, or 09 through 13, first. Test data is rolled back.
+-- Apply 01 + 03, or 09 through 14, first. Test data is rolled back.
 BEGIN;
 DO $$
 DECLARE

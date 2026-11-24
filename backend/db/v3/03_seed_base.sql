@@ -33,11 +33,11 @@ ON CONFLICT (type_name) DO NOTHING;
 -- 수치는 서비스 초기 설정이며, 재실행해도 조정된 값을 덮어쓰지 않는다.
 INSERT INTO route_facility_weight (age_band, facility_type, weight) VALUES
     ('UNDER_14', 'CCTV', 0.04), ('UNDER_14', 'STREET_LIGHT', 0.06),
-    ('UNDER_14', 'POLICE', 0.30), ('UNDER_14', 'EMERGENCY_BELL', 0.00),
-    ('UNDER_14', 'CONVENIENCE_STORE', 0.30), ('UNDER_14', 'FIRE_STATION', 0.30),
+    ('UNDER_14', 'POLICE', 0.40), ('UNDER_14', 'EMERGENCY_BELL', 0.00),
+    ('UNDER_14', 'CONVENIENCE_STORE', 0.40), ('UNDER_14', 'FIRE_STATION', 0.40),
     ('AGE_14_PLUS', 'CCTV', 0.04), ('AGE_14_PLUS', 'STREET_LIGHT', 0.06),
-    ('AGE_14_PLUS', 'POLICE', 0.20), ('AGE_14_PLUS', 'EMERGENCY_BELL', 0.00),
-    ('AGE_14_PLUS', 'CONVENIENCE_STORE', 0.20), ('AGE_14_PLUS', 'FIRE_STATION', 0.20)
+    ('AGE_14_PLUS', 'POLICE', 0.30), ('AGE_14_PLUS', 'EMERGENCY_BELL', 0.00),
+    ('AGE_14_PLUS', 'CONVENIENCE_STORE', 0.30), ('AGE_14_PLUS', 'FIRE_STATION', 0.30)
 ON CONFLICT (age_band, facility_type) DO NOTHING;
 
 COMMIT;

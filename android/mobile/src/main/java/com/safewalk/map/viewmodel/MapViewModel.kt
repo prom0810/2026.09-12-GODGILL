@@ -13,6 +13,7 @@ import com.safewalk.map.model.MapRepository
 import com.safewalk.map.model.Place
 import com.safewalk.map.model.PlaceSearchException
 import com.safewalk.map.model.RouteAStar
+import com.safewalk.map.model.SafeRouteSearch
 import com.safewalk.map.model.HistoryKind
 import com.safewalk.map.model.RouteGraph
 import com.safewalk.map.model.RouteGuidanceRepository
@@ -22,6 +23,8 @@ import com.safewalk.map.model.RouteSafetyWeights
 import com.safewalk.map.model.RoadImageSafetyRepository
 import com.safewalk.map.model.RoadImageObservation
 import com.safewalk.map.model.Facility
+import com.safewalk.map.model.CctvSite
+import com.safewalk.map.model.SecurityLightSite
 import com.safewalk.map.model.BirthDateRequiredException
 import com.safewalk.map.model.MAX_ROUTE_POINTS
 import com.safewalk.map.model.SearchHistoryItem
@@ -55,6 +58,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var graphProfile: RouteSafetyProfile? = null
     private var graphRoadImages: List<RoadImageObservation> = emptyList()
     private var graphFacilities: List<Facility> = emptyList()
+    private var graphCctvSites: List<CctvSite> = emptyList()
+    private var graphLightSites: List<SecurityLightSite> = emptyList()
+    private var cctvLoaded = false
+    private var securityLightsLoaded = false
 
     private val _uiState = MutableStateFlow(MapUiState(history = historyStore.load()))
     val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
@@ -104,12 +111,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCctvEnabled(enabled: Boolean) {
         _uiState.update { it.copy(cctvEnabled = enabled) }
-        if (enabled) loadCctvSites() else cctvJob?.cancel()
+        if (enabled) loadCctvSites()
     }
 
     fun setSecurityLightsEnabled(enabled: Boolean) {
         _uiState.update { it.copy(securityLightsEnabled = enabled) }
-        if (enabled) loadSecurityLights() else securityLightJob?.cancel()
+        if (enabled) loadSecurityLights()
     }
 
     fun setSafeMapEnabled(enabled: Boolean) {
@@ -207,6 +214,17 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         routeJob = viewModelScope.launch {
             _uiState.update { it.copy(route = it.route.copy(isLoading = true)) }
             showMessage(R.string.route_loading)
+            // 표시 필터와 관계없이 두 자료를 준비하고, 로딩 중인 빈 목록으로 계산하지 않는다.
+            loadCctvSites()
+            loadSecurityLights()
+            cctvJob?.join()
+            securityLightJob?.join()
+            if (!cctvLoaded || !securityLightsLoaded) {
+                _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
+                return@launch
+            }
+            val cctvSites = _uiState.value.cctvSites
+            val lightSites = _uiState.value.securityLightSites
             // 경로용 시설은 지도 화면 범위·표시 개수 제한과 별도로 전체 도로 탐색 범위에서 조회한다.
             // 매 계산마다 조회해서 생일 경과·다른 화면의 정보 수정·DB 가중치 조정을 반영한다.
             val profile = runCatchingIo {
@@ -227,27 +245,33 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             }
             val facilities = runCatchingIo { repository.loadRouteFacilities() }.getOrElse {
                 showMessage(R.string.route_facility_data_unavailable)
-                emptyList()
+                _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
+                return@launch
             }
             runCatchingIo {
-                if (profile != graphProfile || images != graphRoadImages || facilities != graphFacilities) routeGraph = null
-                val latestState = _uiState.value
+                if (profile != graphProfile || images != graphRoadImages || facilities != graphFacilities ||
+                    cctvSites != graphCctvSites || lightSites != graphLightSites) routeGraph = null
                 val graph = routeGraph ?: repository.buildRouteGraph(
-                    latestState.cctvSites,
-                    latestState.securityLightSites,
+                    cctvSites,
+                    lightSites,
                     facilities,
                     profile.weights,
                     images,
-                ).also { routeGraph = it; graphProfile = profile; graphRoadImages = images; graphFacilities = facilities }
+                ).also {
+                    routeGraph = it; graphProfile = profile; graphRoadImages = images; graphFacilities = facilities
+                    graphCctvSites = cctvSites; graphLightSites = lightSites
+                }
                 val startNode = graph.nearestNode(start.latitude, start.longitude)
                 val endNode = graph.nearestNode(end.latitude, end.longitude)
                 if (startNode == null || endNode == null) return@runCatchingIo RouteCalculation.OutOfArea
-                RouteCalculation.Complete(
-                    shortest = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = 0.0)
-                        ?.copy(safetyAgeBand = profile.ageBand),
-                    safe = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = profile.safetyWeight)
-                        ?.copy(safetyAgeBand = profile.ageBand),
-                )
+                val shortest = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = 0.0)
+                    ?.copy(safetyAgeBand = profile.ageBand)
+                val safe = shortest?.let {
+                    SafeRouteSearch.findRoute(graph, startNode.id, endNode.id,
+                        it.totalDistanceMeters * (1 + SafeRouteSearch.MAX_DETOUR_RATIO))
+                        ?.copy(safetyAgeBand = profile.ageBand)
+                }
+                RouteCalculation.Complete(shortest, safe)
             }.onSuccess { result ->
                 when (result) {
                     RouteCalculation.OutOfArea -> {
@@ -258,7 +282,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         if (BuildConfig.DEBUG) {
                             val same = result.shortest != null && result.safe != null &&
                                 result.shortest.segments.map { it.from.id to it.to.id } == result.safe.segments.map { it.from.id to it.to.id }
-                            Log.d("RouteCalculation", "age=${profile.ageBand} weights=${profile.weights.facilityWeights} facilities=${facilities.groupingBy { it.type }.eachCount()} images=${images.size} sameRoute=$same shortestMeters=${result.shortest?.totalDistanceMeters} safeMeters=${result.safe?.totalDistanceMeters} safeScore=${result.safe?.averageSafetyScore}")
+                            Log.d("RouteCalculation", "policy=MIN_EXPOSURE maxDetourRatio=${SafeRouteSearch.MAX_DETOUR_RATIO} age=${profile.ageBand} weights=${profile.weights.facilityWeights} facilities=${facilities.groupingBy { it.type }.eachCount()} cctv=${cctvSites.size} lights=${lightSites.size} images=${images.size} sameRoute=$same shortestMeters=${result.shortest?.totalDistanceMeters} safeMeters=${result.safe?.totalDistanceMeters} shortestScore=${result.shortest?.averageSafetyScore} safeScore=${result.safe?.averageSafetyScore} shortestExposure=${result.shortest?.environmentExposureCost} safeExposure=${result.safe?.environmentExposureCost}")
                         }
                         if (result.shortest != null || result.safe != null) saveRouteHistory(state.route)
                         _uiState.update {
@@ -498,12 +522,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadCctvSites() {
-        val state = _uiState.value
-        if (!state.cctvEnabled || state.cctvSites.isNotEmpty() || cctvJob?.isActive == true) return
+        if (cctvLoaded || cctvJob?.isActive == true) return
         cctvJob = viewModelScope.launch {
             runCatchingIo(repository::loadCctvSites)
                 .onSuccess { sites ->
-                    routeGraph = null
+                    cctvLoaded = true
                     _uiState.update { it.copy(cctvSites = sites) }
                 }
                 .onFailure { showMessage(R.string.cctv_load_failed) }
@@ -511,12 +534,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun loadSecurityLights() {
-        val state = _uiState.value
-        if (!state.securityLightsEnabled || state.securityLightSites.isNotEmpty() || securityLightJob?.isActive == true) return
+        if (securityLightsLoaded || securityLightJob?.isActive == true) return
         securityLightJob = viewModelScope.launch {
             runCatchingIo(repository::loadSecurityLightSites)
                 .onSuccess { sites ->
-                    routeGraph = null
+                    securityLightsLoaded = true
                     _uiState.update { it.copy(securityLightSites = sites) }
                 }
                 .onFailure { showMessage(R.string.security_light_load_failed) }

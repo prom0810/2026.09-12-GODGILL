@@ -82,6 +82,7 @@ import com.safewalk.map.model.HistoryKind
 import com.safewalk.map.model.Place
 import com.safewalk.map.model.SearchHistoryItem
 import com.safewalk.map.model.SecurityLightSite
+import com.safewalk.map.model.SafeRouteSearch
 import com.safewalk.map.model.WmsBounds
 import com.safewalk.map.viewmodel.GeoPoint
 import com.safewalk.map.viewmodel.MapEffect
@@ -803,6 +804,10 @@ class MapActivity : ComponentActivity() {
         routeResultText.text = buildString {
             route.displayedResult?.safetyAgeBand?.let {
                 append(getString(R.string.route_age_band_applied, it.label))
+                append("\n")
+            }
+            if (route.safeResult != null) {
+                append(getString(R.string.route_safe_detour_policy, (SafeRouteSearch.MAX_DETOUR_RATIO * 100).toInt()))
                 append("\n")
             }
             route.shortestResult?.let {
