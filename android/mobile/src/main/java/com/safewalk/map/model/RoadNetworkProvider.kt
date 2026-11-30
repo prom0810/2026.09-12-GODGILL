@@ -21,12 +21,27 @@ internal class RoadNetworkProvider(
     }
 
     @Throws(IOException::class)
+    fun buildGraph(
+        cctvSites: List<CctvSite>,
+        securityLightSites: List<SecurityLightSite>,
+        facilities: List<Facility>,
+    ): RouteGraph = buildGraph(cctvSites, securityLightSites, facilities, RouteSafetyWeights.DEFAULT, emptyList())
+
+    fun buildGraph(
+        cctvSites: List<CctvSite>,
+        securityLightSites: List<SecurityLightSite>,
+        facilities: List<Facility>,
+        weights: RouteSafetyWeights,
+    ): RouteGraph = buildGraph(cctvSites, securityLightSites, facilities, weights, emptyList())
+
     override fun buildGraph(
         cctvSites: List<CctvSite>,
         securityLightSites: List<SecurityLightSite>,
         facilities: List<Facility>,
+        weights: RouteSafetyWeights,
+        roadImages: List<RoadImageObservation>,
     ): RouteGraph {
-        val safetyData = RouteSafetyData(cctvSites, securityLightSites, facilities)
+        val safetyData = RouteSafetyData(cctvSites, securityLightSites, facilities, weights, roadImages)
         val query = buildOverpassQuery()
         val startedAt = clock.nowMillis()
         var lastError: IOException? = null
@@ -77,7 +92,7 @@ internal class RoadNetworkProvider(
             [out:json][timeout:25];
             (
               way["highway"~"^(footway|path|pedestrian|living_street|residential|steps|track|service|tertiary|secondary|primary|unclassified)$"]
-                (around:$RADIUS_METERS,${RouteSafetyScorer.CENTER_LATITUDE},${RouteSafetyScorer.CENTER_LONGITUDE});
+                (around:${RouteSearchArea.RADIUS_METERS},${RouteSafetyScorer.CENTER_LATITUDE},${RouteSafetyScorer.CENTER_LONGITUDE});
             );
             (._;>;);
             out body;
@@ -91,7 +106,6 @@ internal class RoadNetworkProvider(
         )
         private const val SERVER_BUDGET_MILLIS = 10_000L
         private const val MINIMUM_ATTEMPT_MILLIS = 1_500L
-        private const val RADIUS_METERS = 1_500.0
     }
 }
 
@@ -99,4 +113,6 @@ internal data class RouteSafetyData(
     val cctvSites: List<CctvSite>,
     val securityLightSites: List<SecurityLightSite>,
     val facilities: List<Facility>,
+    val weights: RouteSafetyWeights = RouteSafetyWeights.DEFAULT,
+    val roadImages: List<RoadImageObservation> = emptyList(),
 )

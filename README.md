@@ -679,7 +679,7 @@ powershell -ExecutionPolicy Bypass -File .\http\sos-test.ps1
 
 ## 경로 안내 기록 저장 · 보관 정책 — 2026-11-10 (backend + android)
 
-경로 계산(최단·안전 A*)은 지금처럼 앱이 하고, 사용자가 **"안내 시작"을 누른 경로만** 서버에 저장한다.
+경로 계산은 앱이 하고, 사용자가 **"안내 시작"을 누른 경로만** 서버에 저장한다. 2026-11-24 기준 최단 경로는 거리 기반 A*, 안전 경로는 최단 거리의 120% 이내에서 `Σ(거리 × (1 - 구간 환경점수))`가 가장 작은 길을 선택한다. 연령별 시설 가중치와 현재 계산식은 [경로 정책 설명](backend/db/v3/route-age-weights.md)을 참고한다.
 구간별 점수 내역(위험구역 감점, 점수에 반영된 안전시설)도 함께 저장해서, 나중에 낙상 감지·경로 이탈 알림이
 "어느 구간에서" 일어났는지 연결할 수 있게 했다. DB 스키마 변경은 없다 (v3 `route`, `route_point`,
 `route_segment`, `segment_facility` 사용).
@@ -718,10 +718,10 @@ POST /api/routes
 | DB 컬럼 | 값 |
 |---|---|
 | `route.estimated_time` | 예상 소요 시간 **(초)**, 보행 분당 67m 기준 |
-| `route.safety_score` | 화면에 보여 준 경로 평균 안전점수 (0~1) |
-| `route_point` | A* 경로의 도로 노드 전부. 첫 지점 `START`, 마지막 `END`, 나머지 `WAYPOINT` (이름은 출발·도착만) |
-| `route_segment.safety_score` | A*가 실제로 쓴 정규화 안전점수 (0~1, 불러온 지도 범위 기준 상대값) |
-| `route_segment.risk_score` | 위험구역 감점의 합 (절대값, 위험구역 밖이면 0) — `위험도 × (1 − 중심까지 거리/반경)` |
+| `route.safety_score` | 화면에 보여 준 거리 가중 평균 환경점수 (0~1) |
+| `route_point` | 선택 경로의 도로 노드 전부. 첫 지점 `START`, 마지막 `END`, 나머지 `WAYPOINT` (이름은 출발·도착만) |
+| `route_segment.safety_score` | 고정 기준 구간 환경점수 (0~1). 현재는 도로망 Min-Max 정규화를 사용하지 않음 |
+| `route_segment.risk_score` | 목업 위험구역 감점과 이미지 위험 감점의 합 |
 | `segment_facility` | 그 구간 점수에 보너스를 준 시설 (CCTV·보안등·주변시설 중 가장 가까운 각 1개, 반경 안일 때만) |
 | `segment_facility.facility_type` | `CCTV`, `STREET_LIGHT`(보안등), `POLICE`, `CONVENIENCE_STORE`, `FIRE_STATION` |
 
