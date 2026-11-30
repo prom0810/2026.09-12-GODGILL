@@ -77,7 +77,8 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 2. 워치 연결 변경이 누락되어 있으면 `08_wearable_connection_20261111.sql`을 실행한다.
 3. `08_sos_location_log.sql` → `09_erd_20261113.sql` 순서로 SOS 변경을 적용한다. 이미 적용한 파일은 생략한다.
 4. `09_route_age_weights.sql` → `10_common_route_weights.sql` → `11_police_route_weights.sql` → `12_age_route_weights.sql` → `13_facility_image_policy.sql` → `14_help_facility_priority.sql` 순서로 경로 변경을 적용한다. 이미 적용한 단계는 생략한다.
-5. 위험구역 목업을 DB에서 조회하려면 `10_risk_area_seed_20261116.sql`을 실행한다. 경로 가중치를 바꾸는 `10_common_route_weights.sql`과는 별개다.
+5. 위험구역 목업을 DB에
+6. 서 조회하려면 `10_risk_area_seed_20261116.sql`을 실행한다. 경로 가중치를 바꾸는 `10_common_route_weights.sql`과는 별개다.
 6. 필요하면 `03_seed_base.sql`로 누락된 초기값을 넣고, RLS를 사용하는 환경은 `04_enable_rls.sql`의 주의 사항을 확인한 뒤 적용한다.
 7. 변경에 맞는 백엔드와 앱을 함께 배포하고, 백엔드의 `ddl-auto=validate` 통과를 확인한다.
 

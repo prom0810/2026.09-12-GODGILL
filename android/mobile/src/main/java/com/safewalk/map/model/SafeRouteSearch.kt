@@ -34,7 +34,7 @@ object SafeRouteSearch {
         val remainingDistance = lowerBounds(reverse, endId) { it.distanceMeters }
         if ((remainingDistance[startId] ?: Double.POSITIVE_INFINITY) > maxDistanceMeters + DISTANCE_EPSILON) return null
         val remainingExposure = lowerBounds(reverse, endId) { exposure(it) }
-        val queue = PriorityQueue(compareBy<Label> { it.estimate }.thenBy { it.exposure }
+        val queue = PriorityQueue(11, compareBy<Label> { it.estimate }.thenBy { it.exposure }
             .thenBy { it.distance }.thenBy { it.nodeId })
         val labels = mutableMapOf<String, MutableList<Label>>()
         val start = Label(startId, 0.0, 0.0, remainingExposure.getValue(startId), null, null)
@@ -71,7 +71,7 @@ object SafeRouteSearch {
         cost: (RouteEdge) -> Double,
     ): Map<String, Double> {
         data class Entry(val id: String, val cost: Double)
-        val queue = PriorityQueue(compareBy<Entry> { it.cost })
+        val queue = PriorityQueue(11, compareBy<Entry> { it.cost })
         val best = mutableMapOf(endId to 0.0)
         queue += Entry(endId, 0.0)
         while (queue.isNotEmpty()) {
