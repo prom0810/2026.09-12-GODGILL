@@ -57,9 +57,10 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 | `07_emergency_sos_20261026.sql` | SOS 기능용 컬럼·CHECK 추가 (2026-10-26, Supabase 적용 완료, 기록용) |
 | `08_wearable_connection_20261111.sql` | 워치 연결 인덱스·컬럼 설명 (2026-11-11, **Supabase 적용 필요**) |
 | `08_sos_location_log.sql` | SOS 위치 로그 생성 및 세션 ID·기록 시각·정확도·인덱스 추가 |
-| `09_erd_20261113.sql` | `bpm_log` 추가, `emergency_event.lat/lng`를 `sos_log`로 옮긴 후 삭제. 해당 백엔드와 함께 적용 |
+| `09_erd_20261113.sql` | ERD 변경: `bpm_log` 추가, `emergency_event.lat/lng` → `sos_log` 이동 후 삭제 (2026-11-13, **Supabase 적용 필요 · 백엔드와 함께**) |
 | `09_route_age_weights.sql` | 생년월일, 경로 연령대 스냅샷, 과거 연령별 시설 가중치 추가. 이어서 10~14 적용 |
 | `10_common_route_weights.sql` | 이전 설정 백업 후 연령 공통 시설 가중치로 전환, 전환 이력 기록 |
+| `10_risk_area_seed_20261116.sql` | 위험구역 목업 4개 시드 (앱 하드코딩 목업 → DB, `GET /api/risk-areas`) (2026-11-16, **Supabase 적용 필요**, 여러 번 실행 안전) |
 | `11_police_route_weights.sql` | 경찰시설 0.04를 포함하도록 공통 예산 재배분, 이전 값 백업 |
 | `12_age_route_weights.sql` | 연령별 시설 비중 적용, 이전 값 백업. 두 연령대 합계는 각각 0.10 유지 |
 | `13_facility_image_policy.sql` | 도움 시설 동일 가중치·이미지 반영 정책 도입. 현재 값으로 전환하려면 14 적용 |
@@ -76,10 +77,11 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 2. 워치 연결 변경이 누락되어 있으면 `08_wearable_connection_20261111.sql`을 실행한다.
 3. `08_sos_location_log.sql` → `09_erd_20261113.sql` 순서로 SOS 변경을 적용한다. 이미 적용한 파일은 생략한다.
 4. `09_route_age_weights.sql` → `10_common_route_weights.sql` → `11_police_route_weights.sql` → `12_age_route_weights.sql` → `13_facility_image_policy.sql` → `14_help_facility_priority.sql` 순서로 경로 변경을 적용한다. 이미 적용한 단계는 생략한다.
-5. 필요하면 `03_seed_base.sql`로 누락된 초기값을 넣고, RLS를 사용하는 환경은 `04_enable_rls.sql`의 주의 사항을 확인한 뒤 적용한다.
-6. 변경에 맞는 백엔드와 앱을 함께 배포하고, 백엔드의 `ddl-auto=validate` 통과를 확인한다.
+5. 위험구역 목업을 DB에서 조회하려면 `10_risk_area_seed_20261116.sql`을 실행한다. 경로 가중치를 바꾸는 `10_common_route_weights.sql`과는 별개다.
+6. 필요하면 `03_seed_base.sql`로 누락된 초기값을 넣고, RLS를 사용하는 환경은 `04_enable_rls.sql`의 주의 사항을 확인한 뒤 적용한다.
+7. 변경에 맞는 백엔드와 앱을 함께 배포하고, 백엔드의 `ddl-auto=validate` 통과를 확인한다.
 
-`08`과 `09`로 시작하는 파일이 각각 두 개씩 있으므로 **번호만 보지 말고 전체 파일명으로 구분**한다. SOS 변경과 경로 변경은 별개지만, `09_erd_20261113.sql`은 반드시 SOS 위치 로그 생성 이후에 실행해야 한다. `emergency_event.lat/lng`를 매핑하는 이전 백엔드는 해당 컬럼 삭제 후 시작에 실패하므로 배포 시점을 맞춘다.
+`08`, `09`, `10`으로 시작하는 파일이 각각 두 개씩 있으므로 **번호만 보지 말고 전체 파일명으로 구분**한다. SOS 변경과 경로 변경은 별개지만, `09_erd_20261113.sql`은 반드시 SOS 위치 로그 생성 이후에 실행해야 한다. `emergency_event.lat/lng`를 매핑하는 이전 백엔드는 해당 컬럼 삭제 후 시작에 실패하므로 배포 시점을 맞춘다.
 
 ## v1 DB에서 처음 이전하는 경우
 
@@ -89,9 +91,9 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 
 ## 새 DB(로컬 개발 등)
 
-`01_full_schema.sql` → `03_seed_base.sql` → (선택) `04_enable_rls.sql`
+`01_full_schema.sql` → `03_seed_base.sql` → `10_risk_area_seed_20261116.sql` → (선택) `04_enable_rls.sql`
 
-전체 스키마와 초기값에 최신 변경이 포함되어 있으므로 새 DB에는 06~14 변경 파일을 추가로 실행할 필요가 없다. 초기값 상태의 테스트 DB에서 `05_constraint_tests.sql`, `tests/route_age_weights.sql`, `tests/common_route_weights.sql`을 실행해 제약과 가중치를 확인할 수 있다.
+전체 스키마와 초기값에 SOS·경로 가중치 변경이 포함되어 있으므로 새 DB에는 해당 06~14 변경 파일을 추가로 실행할 필요가 없다. 단, 위험구역 목업 데이터는 `10_risk_area_seed_20261116.sql`로 별도 입력한다. 초기값 상태의 테스트 DB에서 `05_constraint_tests.sql`, `tests/route_age_weights.sql`, `tests/common_route_weights.sql`을 실행해 제약과 가중치를 확인할 수 있다.
 
 ## 02 생성 도구
 

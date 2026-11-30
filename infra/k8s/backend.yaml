@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: ghcr.io/ikunkun17/godgill-backend:v1
+          image: ghcr.io/prom0810/godgill-backend:sha-a4bb8bc
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
@@ -29,7 +29,7 @@ spec:
             - name: SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE
               value: "1"
             - name: STORAGE_TYPE
-              value: local
+              value: supabase
             - name: JAVA_OPTS
               value: "-XX:MaxRAMPercentage=60 -XX:+ExitOnOutOfMemoryError"
           resources:
