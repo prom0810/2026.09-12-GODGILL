@@ -2,7 +2,9 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/map_container"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:focusable="true"
+    android:focusableInTouchMode="true">
     <ImageView
         android:id="@+id/safemap_overlay"
         android:layout_width="match_parent"
@@ -32,7 +34,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- 상단: 출발지/도착지 검색만 표시. 그 아래는 지도가 그대로 보임 -->
+    <!-- 상단: 검색은 필요할 때만 펼친다. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -41,121 +43,162 @@
         android:layout_margin="12dp"
         android:background="@drawable/map_panel_background"
         android:elevation="8dp"
-        android:padding="12dp">
+        android:padding="8dp">
+        <Button
+            android:id="@+id/search_panel_toggle"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginEnd="60dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:gravity="center_vertical|start"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text="@string/map_search_expand"
+            android:textAllCaps="false"
+            android:textColor="#252A28"
+            android:textSize="14sp" />
         <LinearLayout
+            android:id="@+id/search_panel_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <EditText
-                android:id="@+id/route_start_query"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone">
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="44dp"
-                android:hint="출발지 검색"
-                android:inputType="text"
-                android:imeOptions="actionSearch"
-                android:maxLength="100"
-                android:singleLine="true" />
-            <Button
-                android:id="@+id/route_start_button"
-                android:layout_width="wrap_content"
+                android:orientation="horizontal">
+                <EditText
+                    android:id="@+id/route_start_query"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:minHeight="44dp"
+                    android:hint="출발지 검색"
+                    android:inputType="text"
+                    android:imeOptions="actionSearch"
+                    android:maxLength="100"
+                    android:singleLine="true" />
+                <Button
+                    android:id="@+id/route_start_button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="출발지 설정" />
+            </LinearLayout>
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="출발지 설정" />
-        </LinearLayout>
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:orientation="horizontal">
-            <EditText
-                android:id="@+id/route_end_query"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:minHeight="44dp"
-                android:hint="도착지 검색"
-                android:inputType="text"
-                android:imeOptions="actionSearch"
-                android:maxLength="100"
-                android:singleLine="true" />
-            <Button
-                android:id="@+id/route_end_button"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="도착지 설정" />
-        </LinearLayout>
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+                <EditText
+                    android:id="@+id/route_end_query"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:minHeight="44dp"
+                    android:hint="도착지 검색"
+                    android:inputType="text"
+                    android:imeOptions="actionSearch"
+                    android:maxLength="100"
+                    android:singleLine="true" />
+                <Button
+                    android:id="@+id/route_end_button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="도착지 설정" />
+            </LinearLayout>
 
-        <!-- 최근 검색(장소·경로): 출발/도착 입력창을 눌렀고 비어 있을 때만 펼쳐짐 -->
-        <ListView
-            android:id="@+id/route_history_list"
-            android:layout_width="match_parent"
-            android:layout_height="240dp"
-            android:layout_marginTop="4dp"
-            android:background="#FFFFFF"
-            android:divider="#E6E8E7"
-            android:dividerHeight="1dp"
-            android:visibility="gone" />
-
+            <!-- 최근 검색(장소·경로): 출발/도착 입력창을 눌렀고 비어 있을 때만 펼쳐짐 -->
+            <ListView
+                android:id="@+id/route_history_list"
+                android:layout_width="match_parent"
+                android:layout_height="144dp"
+                android:layout_marginTop="4dp"
+                android:background="#FFFFFF"
+                android:divider="#E6E8E7"
+                android:dividerHeight="1dp"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
+    <!-- 오른쪽 위 아이콘을 누르면 SOS·내 위치·위치 공유를 함께 펼친다. -->
     <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="end|center_vertical"
-        android:layout_marginEnd="16dp"
-        android:background="@drawable/map_panel_background"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="20dp"
+        android:layout_marginEnd="20dp"
         android:elevation="12dp"
-        android:gravity="center"
-        android:orientation="vertical"
-        android:padding="8dp">
+        android:gravity="end"
+        android:orientation="vertical">
+        <ImageButton
+            android:id="@+id/location_panel_toggle"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/map_menu_button_background"
+            android:contentDescription="@string/map_safety_menu_open"
+            android:padding="12dp"
+            android:src="@drawable/ic_map_safety_menu" />
 
-        <Button
-            android:id="@+id/sos_button"
-            android:layout_width="96dp"
-            android:layout_height="56dp"
-            android:backgroundTint="#B3261E"
-            android:text="SOS"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
-
-        <Button
-            android:id="@+id/my_location_button"
-            android:layout_width="112dp"
+        <LinearLayout
+            android:id="@+id/location_panel_content"
+            android:layout_width="164dp"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="내 위치 새로고침"
-            android:textSize="11sp" />
+            android:background="@drawable/map_panel_background"
+            android:orientation="vertical"
+            android:padding="8dp"
+            android:visibility="gone">
+            <Button
+                android:id="@+id/sos_button"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:backgroundTint="#B3261E"
+                android:text="SOS"
+                android:textColor="#FFFFFF"
+                android:textSize="18sp"
+                android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/gps_share_button"
-            android:layout_width="112dp"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="위치 공유 시작"
-            android:textSize="11sp" />
+            <Button
+                android:id="@+id/my_location_button"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="4dp"
+                android:contentDescription="@string/map_my_location_refresh"
+                android:text="@string/map_my_location"
+                android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/my_location_status"
-            android:layout_width="112dp"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:maxLines="2"
-            android:text="현재 위치 확인 전"
-            android:textColor="#5F6663"
-            android:textSize="11sp" />
+            <Button
+                android:id="@+id/gps_share_button"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="위치 공유 시작"
+                android:textSize="12sp" />
 
-        <TextView
-            android:id="@+id/sos_state"
-            android:layout_width="112dp"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="center"
-            android:maxLines="2"
-            android:text="긴급 시 누르세요"
-            android:textColor="#5F6663"
-            android:textSize="11sp" />
+            <TextView
+                android:id="@+id/my_location_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="2"
+                android:text="현재 위치 확인 전"
+                android:textColor="#5F6663"
+                android:textSize="11sp" />
+            <TextView
+                android:id="@+id/sos_state"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:maxLines="3"
+                android:text="긴급 시 누르세요"
+                android:textColor="#5F6663"
+                android:textSize="11sp"
+                android:accessibilityLiveRegion="polite"
+                android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
 
     <!-- 하단: 최단경로/안전경로/초기화 버튼 + 결과 텍스트 -->
@@ -170,115 +213,128 @@
         android:layout_marginBottom="84dp"
         android:background="@drawable/map_panel_background"
         android:elevation="10dp"
-        android:padding="12dp">
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="지도 표시 옵션"
+        android:padding="8dp">
+        <Button
+            android:id="@+id/options_panel_toggle"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackground"
+            android:gravity="center_vertical|start"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:text="@string/map_options_expand"
+            android:textAllCaps="false"
             android:textColor="#171A19"
             android:textSize="13sp"
             android:textStyle="bold" />
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:scrollbars="none">
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-                <CheckBox
-                    android:id="@+id/toggle_facilities"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/map_filter_background"
-                    android:button="@null"
-                    android:checked="false"
-                    android:gravity="center"
-                    android:minWidth="76dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="@string/layer_facilities"
-                    android:textColor="@color/map_filter_text"
-                    android:textSize="12sp" />
-                <CheckBox
-                    android:id="@+id/toggle_cctv"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/map_filter_background"
-                    android:button="@null"
-                    android:checked="false"
-                    android:gravity="center"
-                    android:minWidth="68dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="@string/layer_cctv"
-                    android:textColor="@color/map_filter_text"
-                    android:textSize="12sp" />
-                <CheckBox
-                    android:id="@+id/toggle_security_lights"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:layout_marginEnd="8dp"
-                    android:background="@drawable/map_filter_background"
-                    android:button="@null"
-                    android:checked="false"
-                    android:gravity="center"
-                    android:minWidth="72dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="@string/layer_security_lights"
-                    android:textColor="@color/map_filter_text"
-                    android:textSize="12sp" />
-                <CheckBox
-                    android:id="@+id/toggle_safemap"
-                    android:layout_width="wrap_content"
-                    android:layout_height="38dp"
-                    android:background="@drawable/map_filter_background"
-                    android:button="@null"
-                    android:checked="false"
-                    android:gravity="center"
-                    android:minWidth="104dp"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:text="생활안전지도"
-                    android:textColor="@color/map_filter_text"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </HorizontalScrollView>
         <LinearLayout
+            android:id="@+id/options_panel_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:orientation="horizontal">
-            <Button
-                android:id="@+id/route_shortest_button"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+            android:orientation="vertical"
+            android:visibility="gone">
+            <HorizontalScrollView
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:backgroundTint="#252A28"
-                android:textColor="#FFFFFF"
-                android:text="최단경로" />
-            <Button
-                android:id="@+id/route_safe_button"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                android:layout_marginTop="8dp"
+                android:scrollbars="none">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <CheckBox
+                        android:id="@+id/toggle_facilities"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/map_filter_background"
+                        android:button="@null"
+                        android:checked="false"
+                        android:gravity="center"
+                        android:minWidth="76dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="@string/layer_facilities"
+                        android:textColor="@color/map_filter_text"
+                        android:textSize="12sp" />
+                    <CheckBox
+                        android:id="@+id/toggle_cctv"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/map_filter_background"
+                        android:button="@null"
+                        android:checked="false"
+                        android:gravity="center"
+                        android:minWidth="68dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="@string/layer_cctv"
+                        android:textColor="@color/map_filter_text"
+                        android:textSize="12sp" />
+                    <CheckBox
+                        android:id="@+id/toggle_security_lights"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/map_filter_background"
+                        android:button="@null"
+                        android:checked="false"
+                        android:gravity="center"
+                        android:minWidth="72dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="@string/layer_security_lights"
+                        android:textColor="@color/map_filter_text"
+                        android:textSize="12sp" />
+                    <CheckBox
+                        android:id="@+id/toggle_safemap"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:background="@drawable/map_filter_background"
+                        android:button="@null"
+                        android:checked="false"
+                        android:gravity="center"
+                        android:minWidth="104dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="생활안전지도"
+                        android:textColor="@color/map_filter_text"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </HorizontalScrollView>
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:backgroundTint="#252A28"
-                android:textColor="#FFFFFF"
-                android:text="안전경로" />
-            <Button
-                android:id="@+id/route_reset_button"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:backgroundTint="#EEF0EF"
-                android:textColor="#343A37"
-                android:text="초기화" />
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+                <Button
+                    android:id="@+id/route_shortest_button"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="#252A28"
+                    android:textColor="#FFFFFF"
+                    android:text="최단경로" />
+                <Button
+                    android:id="@+id/route_safe_button"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="#252A28"
+                    android:textColor="#FFFFFF"
+                    android:text="안전경로" />
+                <Button
+                    android:id="@+id/route_reset_button"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="#EEF0EF"
+                    android:textColor="#343A37"
+                    android:text="초기화" />
+            </LinearLayout>
         </LinearLayout>
-        <!-- 경로 안내 기록: 경로를 계산하면 '안내 시작', 안내 중에는 '도착 완료' / '안내 종료' -->
+        <!-- 경로 결과와 안내 버튼은 옵션을 접어도 표시한다. -->
         <LinearLayout
             android:id="@+id/route_guidance_row"
             android:layout_width="match_parent"

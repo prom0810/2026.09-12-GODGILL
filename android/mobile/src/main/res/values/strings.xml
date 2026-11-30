@@ -56,4 +56,17 @@
     <string name="route_facility_data_unavailable">안전시설 정보를 불러오지 못해 경로 계산을 중단했습니다. 다시 시도해 주세요.</string>
     <string name="my_birth_date_button">경로 안내용 생년월일 등록·수정  ›</string>
     <string name="my_birth_date_saved">생년월일을 저장했어요. 다음 경로 계산부터 반영됩니다.</string>
+    <string name="map_search_expand">출발 · 도착 검색  ▾</string>
+    <string name="map_search_collapse">경로 검색 접기  ▴</string>
+    <string name="map_search_summary">%1$s → %2$s  ▾</string>
+    <string name="map_route_start">출발지</string>
+    <string name="map_route_end">도착지</string>
+    <string name="map_options_expand">경로 · 지도 옵션 펼치기  ▾</string>
+    <string name="map_options_collapse">경로 · 지도 옵션 접기  ▴</string>
+    <string name="map_my_location">내 위치</string>
+    <string name="map_my_location_refresh">내 위치 새로고침</string>
+    <string name="map_safety_menu_open">SOS·내 위치·위치 공유 메뉴 열기</string>
+    <string name="map_safety_menu_close">SOS·내 위치·위치 공유 메뉴 닫기</string>
+    <string name="map_safety_menu_emergency">SOS 진행 중</string>
+    <string name="map_safety_menu_sharing">위치 공유 중</string>
 </resources>

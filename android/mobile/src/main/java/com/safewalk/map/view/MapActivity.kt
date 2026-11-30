@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -35,11 +36,13 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
@@ -135,6 +138,10 @@ class MapActivity : ComponentActivity() {
     private lateinit var myLocationButton: Button
     private lateinit var gpsShareButton: Button
     private lateinit var myLocationStatus: TextView
+    private var expandedPanel: Int = View.NO_ID
+    private val collapsePanelOnBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = setExpandedPanel(View.NO_ID)
+    }
     private val emergencyRepository by lazy { EmergencyRepository(this) }
     private val emergencySessionStore by lazy { EmergencySessionStore(this) }
     private val locationClient by lazy { LocationServices.getFusedLocationProviderClient(this) }
@@ -227,6 +234,7 @@ class MapActivity : ComponentActivity() {
         bindViews()
         configureSystemBars()
         configureInteractions()
+        configureCollapsiblePanels(savedInstanceState)
         collectViewModel()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -298,17 +306,93 @@ class MapActivity : ComponentActivity() {
         container.requestApplyInsets()
     }
 
+    private fun configureCollapsiblePanels(savedInstanceState: Bundle?) {
+        listOf(R.id.search_panel_toggle, R.id.options_panel_toggle, R.id.location_panel_toggle)
+            .forEach { id ->
+                findViewById<View>(id).setOnClickListener {
+                    setExpandedPanel(if (expandedPanel == id) View.NO_ID else id)
+                }
+            }
+        onBackPressedDispatcher.addCallback(this, collapsePanelOnBack)
+        setExpandedPanel(savedInstanceState?.getInt(EXPANDED_PANEL_KEY, View.NO_ID) ?: View.NO_ID)
+    }
+
+    /** 한 번에 하나만 펼쳐서 검색·옵션·위치 메뉴가 지도를 함께 가리지 않게 한다. */
+    private fun setExpandedPanel(panel: Int) {
+        expandedPanel = panel
+        if (panel != R.id.search_panel_toggle) closeHistoryDropdown()
+        listOf(
+            R.id.search_panel_toggle to R.id.search_panel_content,
+            R.id.options_panel_toggle to R.id.options_panel_content,
+            R.id.location_panel_toggle to R.id.location_panel_content,
+        ).forEach { (toggle, content) ->
+            findViewById<View>(content).visibility = if (toggle == panel) View.VISIBLE else View.GONE
+        }
+        // 입력창에 자동 포커스를 주면 최근 기록과 키보드가 화면 진입 때부터 열린다.
+        findViewById<View>(R.id.map_container).requestFocus()
+        collapsePanelOnBack.isEnabled = panel != View.NO_ID
+        renderSearchPanelTitle(viewModel.uiState.value.route)
+        findViewById<Button>(R.id.options_panel_toggle).setText(
+            if (panel == R.id.options_panel_toggle) R.string.map_options_collapse else R.string.map_options_expand,
+        )
+        renderSafetyMenuButton()
+    }
+
+    private fun renderSearchPanelTitle(route: RouteUiState) {
+        findViewById<Button>(R.id.search_panel_toggle).text = when {
+            expandedPanel == R.id.search_panel_toggle -> getString(R.string.map_search_collapse)
+            route.startName.isNotBlank() || route.endName.isNotBlank() -> getString(
+                R.string.map_search_summary,
+                route.startName.ifBlank { getString(R.string.map_route_start) },
+                route.endName.ifBlank { getString(R.string.map_route_end) },
+            )
+            else -> getString(R.string.map_search_expand)
+        }
+    }
+
+    private fun renderSafetyMenuButton() {
+        val open = expandedPanel == R.id.location_panel_toggle
+        val emergency = activeEmergencyId != null || sosBusy
+        val sharing = GpsSharingService.isSharing(this)
+        findViewById<ImageButton>(R.id.location_panel_toggle).apply {
+            setImageResource(if (open) R.drawable.ic_map_menu_close else R.drawable.ic_map_safety_menu)
+            imageTintList = ColorStateList.valueOf(when {
+                emergency -> Color.rgb(179, 38, 30)
+                sharing -> Color.rgb(46, 125, 50)
+                else -> Color.rgb(37, 42, 40)
+            })
+            contentDescription = listOfNotNull(
+                getString(if (open) R.string.map_safety_menu_close else R.string.map_safety_menu_open),
+                when {
+                    emergency -> getString(R.string.map_safety_menu_emergency)
+                    sharing -> getString(R.string.map_safety_menu_sharing)
+                    else -> null
+                },
+            ).joinToString(" · ")
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt(EXPANDED_PANEL_KEY, expandedPanel)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun configureInteractions() {
         if (android.os.Build.VERSION.SDK_INT >= 24) {
             queryInput.imeHintLocales = LocaleList.forLanguageTags("ko-KR,en-US")
         }
         cctvOverlay.onMarkerClick = { site ->
-            searchStatus.text = getString(
+            val details = getString(
                 R.string.cctv_details,
                 site.address,
                 site.purpose,
                 site.cameraCount,
             )
+            AlertDialog.Builder(this)
+                .setTitle(R.string.layer_cctv)
+                .setMessage(details)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
         }
         securityLightOverlay.onMarkerClick = { site, count ->
             searchStatus.text = getString(
@@ -430,6 +514,7 @@ class MapActivity : ComponentActivity() {
                     status.visibility = View.GONE
                     safeMapOverlay.post {
                         viewportFor(kakaoMap)?.let(viewModel::onViewportChanged)
+                        renderMapLayers(viewModel.uiState.value, kakaoMap)
                     }
                 }
             }
@@ -481,6 +566,7 @@ class MapActivity : ComponentActivity() {
         renderSearchResults(state.searchResults)
         kakaoMap?.let { renderMapLayers(state, it) }
         refreshHistoryDropdown()
+        renderSearchPanelTitle(state.route)
         renderRouteSummary(state.route)
         renderGuidance(state.route)
     }
@@ -630,7 +716,9 @@ class MapActivity : ComponentActivity() {
             else -> null
         }
         val history = viewModel.uiState.value.history
-        if (target == null || target.text.isNotBlank() || history.isEmpty()) {
+        if (expandedPanel != R.id.search_panel_toggle ||
+            target == null || target.text.isNotBlank() || history.isEmpty()
+        ) {
             historyList.visibility = View.GONE
             return
         }
@@ -705,6 +793,7 @@ class MapActivity : ComponentActivity() {
             routeResultText.text = message
         } else {
             searchStatus.text = message
+            if (!searchStatus.isShown) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1081,6 +1170,8 @@ class MapActivity : ComponentActivity() {
         } else {
             "SOS 진행 중 · 위치 공유 중"
         }
+        sosState.visibility = if (activeEmergencyId != null || sosBusy || overrideText != null) View.VISIBLE else View.GONE
+        renderSafetyMenuButton()
     }
 
     private fun hasLocationPermission(): Boolean =
@@ -1169,6 +1260,7 @@ class MapActivity : ComponentActivity() {
     private fun renderGpsShareButton() {
         gpsShareButton.isEnabled = true
         gpsShareButton.text = if (GpsSharingService.isSharing(this)) "위치 공유 종료" else "위치 공유 시작"
+        renderSafetyMenuButton()
     }
 
     override fun onStart() {
@@ -1239,6 +1331,7 @@ class MapActivity : ComponentActivity() {
     }
 
     private companion object {
+        private const val EXPANDED_PANEL_KEY = "map_expanded_panel"
         private const val HISTORY_COLLAPSED_COUNT = 5
         val routeMessageResources = setOf(
             R.string.route_point_searching,

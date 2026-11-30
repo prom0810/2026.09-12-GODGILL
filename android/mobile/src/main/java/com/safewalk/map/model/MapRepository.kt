@@ -28,14 +28,16 @@ class DefaultMapRepository(
     private val assets: AssetManager,
     private val routeGraphProvider: RouteGraphProvider = RoadNetworkProvider(
         bundledDataSource = AssetRoadNetworkDataSource(assets),
+        preferBundled = true,
     ),
 ) : MapRepository {
     private val safeMapClient: SafeMapDataSource? =
         safeMapServiceKey.takeIf(String::isNotBlank)?.let(::SafeMapWmsClient)
     private val facilitySearch = kakaoRestApiKey.takeIf(String::isNotBlank)?.let(::NearbyFacilitySearch)
     private val placeSearch = kakaoRestApiKey.takeIf(String::isNotBlank)?.let(::KakaoPlaceSearch)
-    private val cctvRepository = CheonanCctvRepository()
+    private val cctvRepository = CheonanCctvRepository(assets)
     private val securityLightRepository = SecurityLightRepository(assets)
+    private val routeFacilities = TimedDataCache<List<Facility>>(5 * 60_000L)
 
     override val canLoadSafeMap: Boolean = safeMapClient != null
     override val canSearchPlaces: Boolean = placeSearch != null
@@ -47,9 +49,10 @@ class DefaultMapRepository(
     override fun loadFacilities(bounds: WmsBounds): List<Facility> =
         facilitySearch?.search(bounds).orEmpty()
 
-    override fun loadRouteFacilities(): List<Facility> = requireNotNull(facilitySearch) {
-        "경로 평가용 시설 API 키가 없습니다."
-    }.search(RouteSearchArea.facilityBounds, forRoute = true)
+    override fun loadRouteFacilities(): List<Facility> = routeFacilities.get {
+        requireNotNull(facilitySearch) { "경로 평가용 시설 API 키가 없습니다." }
+            .search(RouteSearchArea.facilityBounds, forRoute = true)
+    }
 
     override fun loadCctvSites(): List<CctvSite> = cctvRepository.loadNearCheonanStation()
 

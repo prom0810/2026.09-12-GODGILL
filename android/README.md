@@ -77,6 +77,16 @@ SDK 공식 지원 ABI는 `armeabi-v7a`, `arm64-v8a`이며 OpenGL ES 2.0 이상�
 향후 현재 위치 기능을 추가할 때 위치 권한과 런타임 요청을 함께 구현해야 합니다.
 Release 빌드는 난독화 검증용 unsigned APK를 생성하며 배포 서명은 별도 설정이 필요합니다.
 
+## 지도 데이터와 로딩
+
+- 도로망: `mobile/src/main/assets/road_network.json`의 실제 OSM 도로망(기준 시각 2026-10-29)을 먼저 사용한다. 유효하지 않을 때만 Overpass 미러를 조회하며, 성공한 도로 원문은 화면 세션 동안 재사용한다. 시설·가중치·이미지·위험구역이 바뀌면 점수를 다시 계산한다.
+- CCTV: `mobile/src/main/assets/cheonan_cctv.csv`는 기존 공개 CSV 원본에서 천안역 반경 1.5km 자료를 추린 스냅샷이다. 기준일은 2026-05-01이며, 1,495대를 542개 좌표로 묶는다. 원본 출처는 [충청남도 CCTV 다운로드](https://alldam.chungnam.go.kr/bigdata/collect/file/download.do?fileSid=5166), 공개 데이터 설명은 [충청남도 CCTV 정보](https://www.data.go.kr/data/15135662/fileData.do)다. 2026-11-30 확인 시 다운로드 주소가 HTTP 200으로 준비중 HTML을 반환해, 2026-11-17 로컬에 보관한 원본을 사용했다. 새 원본을 확보하면 같은 열의 UTF-8 CSV로 교체하고 기준일·좌표 수·대수를 확인한다.
+- 경찰·편의점·소방서: 지도 진입 시 전체 경로 영역의 자료를 미리 조회하고, 성공한 조회를 5분간 재사용한다. 표시용 편의점 20개 제한은 경로에 적용하지 않는다. 만료 후 재조회 실패 시 오래된 자료로 추천하지 않는다.
+- 연령별 정책·이미지 분석: 계산마다 조회하며 시설 요청과 함께 실행한다. DB 가중치 변경과 이미지 분석 변경이 그래프 캐시를 무효화한다.
+- 디버그 Logcat의 `RouteCalculation`에는 자료 준비·그래프 생성·경로 탐색의 소요 시간과 그래프 재사용 여부가 기록된다. 전체 시간은 네트워크와 기기에 따라 달라진다.
+
+검증은 `./gradlew.bat :mobile:testDebugUnitTest :mobile:assembleDebug :mobile:lintDebug`로 실행한다. CCTV CSV 파싱·좌표/대수, 캐시 만료·실패 재시도, 도로망 우선 사용·가중치 갱신, 기존 전체 시설 비교와 최적화된 채점의 결과 일치를 검사한다.
+
 ## 인증(로그인/회원가입) 및 백엔드 연동 — 2026-09-23 추가
 
 회원가입/로그인 화면이 실제 백엔드 API(`/api/auth/signup`, `/api/auth/login`)를 호출하도록

@@ -7,6 +7,36 @@ import java.io.IOException
 
 class RoadNetworkProviderTest {
     @Test
+    fun `bundle first mode avoids remote latency and cached roads are rescored with current weights`() {
+        var reads = 0
+        val provider = RoadNetworkProvider(
+            remoteDataSource = OverpassRemoteDataSource { _, _, _ -> throw AssertionError("Unexpected remote call") },
+            bundledDataSource = BundledRoadNetworkDataSource { reads++; VALID_OVERPASS_RESPONSE },
+            preferBundled = true,
+        )
+        val cctv = listOf(CctvSite(36.81025, 127.1460, "도로", "생활방범", 1))
+        val original = provider.buildGraph(cctv, emptyList(), emptyList())
+        val changedWeights = RouteSafetyWeights(RouteSafetyWeights.DEFAULT.facilityWeights + ("CCTV" to 0.08))
+        val changed = provider.buildGraph(cctv, emptyList(), emptyList(), changedWeights)
+
+        assertEquals(1, reads)
+        assertTrue(changed.adjacency.getValue("1").single().safetyScore > original.adjacency.getValue("1").single().safetyScore)
+        assertEquals(changed.adjacency.getValue("1").single().safetyScore, changed.adjacency.getValue("2").single().safetyScore, 0.0)
+    }
+
+    @Test
+    fun `invalid preferred bundle falls back to real remote road data`() {
+        var requests = 0
+        val provider = RoadNetworkProvider(
+            remoteDataSource = OverpassRemoteDataSource { _, _, _ -> requests++; VALID_OVERPASS_RESPONSE },
+            bundledDataSource = BundledRoadNetworkDataSource { "<!DOCTYPE html>" },
+            preferBundled = true,
+        )
+        assertEquals(2, provider.buildGraph(emptyList(), emptyList(), emptyList()).nodes.size)
+        assertEquals(1, requests)
+    }
+
+    @Test
     fun `first valid mirror response is returned without reading the bundle`() {
         val requestedMirrors = mutableListOf<String>()
         var bundleReadCount = 0

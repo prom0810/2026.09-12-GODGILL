@@ -32,6 +32,8 @@ import com.safewalk.map.model.Facility
 import com.safewalk.map.model.CctvSite
 import com.safewalk.map.model.SecurityLightSite
 import com.safewalk.map.model.BirthDateRequiredException
+import com.safewalk.map.model.RiskZone
+import com.safewalk.map.model.RouteSafetyScorer
 import com.safewalk.map.model.MAX_ROUTE_POINTS
 import com.safewalk.map.model.SearchHistoryItem
 import com.safewalk.map.model.SearchHistoryStore
@@ -40,6 +42,7 @@ import com.safewalk.watch.WatchConnectionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +69,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var graphFacilities: List<Facility> = emptyList()
     private var graphCctvSites: List<CctvSite> = emptyList()
     private var graphLightSites: List<SecurityLightSite> = emptyList()
+    private var graphRiskZones: List<RiskZone> = emptyList()
     private var cctvLoaded = false
     private var securityLightsLoaded = false
 
@@ -84,6 +88,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var searchJob: Job? = null
     private var routeJob: Job? = null
     private var guidanceJob: Job? = null
+    private var routeFacilityWarmupJob: Job? = null
 
     init {
         restoreActiveGuidance()
@@ -93,6 +98,12 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isMapReady = true) }
         loadCctvSites()
         loadSecurityLights()
+        if (routeFacilityWarmupJob == null) {
+            routeFacilityWarmupJob = viewModelScope.launch {
+                // 장소를 검색하는 동안 경로용 전체 시설을 미리 준비한다. 실패는 실제 계산 때 재시도한다.
+                runCatchingIo { repository.loadRouteFacilities() }
+            }
+        }
     }
 
     fun onMapUnavailable() {
@@ -191,12 +202,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectRoutePoint(place: Place, isStart: Boolean) {
+        routeJob?.cancel()
         val point = place.toGeoPoint()
         _uiState.update { state ->
             state.copy(route = if (isStart) {
-                state.route.copy(startPoint = point, startName = place.name, shortestResult = null, safeResult = null)
+                state.route.copy(startPoint = point, startName = place.name, shortestResult = null, safeResult = null, isLoading = false)
             } else {
-                state.route.copy(endPoint = point, endName = place.name, shortestResult = null, safeResult = null)
+                state.route.copy(endPoint = point, endName = place.name, shortestResult = null, safeResult = null, isLoading = false)
             })
         }
         saveHistory(SearchHistoryItem.place(place))
@@ -218,11 +230,22 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         }
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
+            val startedAt = System.nanoTime()
             _uiState.update { it.copy(route = it.route.copy(isLoading = true)) }
             showMessage(R.string.route_loading)
             // 표시 필터와 관계없이 두 자료를 준비하고, 로딩 중인 빈 목록으로 계산하지 않는다.
             loadCctvSites()
             loadSecurityLights()
+            // 서로 의존하지 않는 요청은 함께 시작해 네트워크 대기 시간이 누적되지 않게 한다.
+            // 연령·가중치는 매번 조회하고, 지역 시설은 저장소의 짧은 캐시를 재사용한다.
+            val profileRequest = async {
+                runCatchingIo {
+                    if (tokenStore.isLoggedIn()) safetyProfiles.load()
+                        else RouteSafetyProfile(null, RouteSafetyWeights.DEFAULT)
+                }
+            }
+            val imagesRequest = async { runCatchingIo { roadImages.load() } }
+            val facilitiesRequest = async { runCatchingIo { repository.loadRouteFacilities() } }
             cctvJob?.join()
             securityLightJob?.join()
             if (!cctvLoaded || !securityLightsLoaded) {
@@ -232,11 +255,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             val cctvSites = _uiState.value.cctvSites
             val lightSites = _uiState.value.securityLightSites
             // 경로용 시설은 지도 화면 범위·표시 개수 제한과 별도로 전체 도로 탐색 범위에서 조회한다.
-            // 매 계산마다 조회해서 생일 경과·다른 화면의 정보 수정·DB 가중치 조정을 반영한다.
-            val profile = runCatchingIo {
-                if (tokenStore.isLoggedIn()) safetyProfiles.load()
-                    else RouteSafetyProfile(null, RouteSafetyWeights.DEFAULT)
-            }.getOrElse { error ->
+            val profile = profileRequest.await().getOrElse { error ->
                 _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
                 when {
                     error is BirthDateRequiredException -> emitEffect(MapEffect.RequestBirthDate(isSafeRoute))
@@ -245,31 +264,54 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
-            val images = runCatchingIo { roadImages.load() }.getOrElse {
+            val images = imagesRequest.await().getOrElse {
                 showMessage(R.string.route_image_data_unavailable)
                 emptyList()
             }
-            val facilities = runCatchingIo { repository.loadRouteFacilities() }.getOrElse {
+            val facilities = facilitiesRequest.await().getOrElse {
                 showMessage(R.string.route_facility_data_unavailable)
                 _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
                 return@launch
             }
-            runCatchingIo {
-                if (profile != graphProfile || images != graphRoadImages || facilities != graphFacilities ||
-                    cctvSites != graphCctvSites || lightSites != graphLightSites) routeGraph = null
-                val graph = routeGraph ?: repository.buildRouteGraph(
-                    cctvSites,
-                    lightSites,
-                    facilities,
-                    profile.weights,
-                    images,
-                ).also {
-                    routeGraph = it; graphProfile = profile; graphRoadImages = images; graphFacilities = facilities
-                    graphCctvSites = cctvSites; graphLightSites = lightSites
+            val riskZones = RouteSafetyScorer.riskZones
+            val sameGraphInputs = profile == graphProfile && images == graphRoadImages && facilities == graphFacilities &&
+                cctvSites == graphCctvSites && lightSites == graphLightSites && riskZones == graphRiskZones
+            val previousGraph = routeGraph.takeIf { sameGraphInputs }
+            val inputsReadyAt = System.nanoTime()
+            // 그래프를 만드는 작업은 CPU 작업자에서 실행하고, 완성된 캐시는 메인 작업자에서만 교체한다.
+            val graph = try {
+                withContext(Dispatchers.Default) {
+                    previousGraph ?: repository.buildRouteGraph(
+                        cctvSites,
+                        lightSites,
+                        facilities,
+                        profile.weights,
+                        images,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
+                showMessage(R.string.route_network_failed)
+                return@launch
+            }
+            routeGraph = graph
+            graphProfile = profile
+            graphRoadImages = images
+            graphFacilities = facilities
+            graphCctvSites = cctvSites
+            graphLightSites = lightSites
+            graphRiskZones = riskZones
+            val graphReadyAt = System.nanoTime()
+            runCatchingCalculation {
+                // 동일 입력으로 최단/안전을 바꿀 때에는 이미 계산한 두 경로를 즉시 사용한다.
+                if (previousGraph != null && state.route.shortestResult != null && state.route.safeResult != null) {
+                    return@runCatchingCalculation RouteCalculation.Complete(state.route.shortestResult, state.route.safeResult)
                 }
                 val startNode = graph.nearestNode(start.latitude, start.longitude)
                 val endNode = graph.nearestNode(end.latitude, end.longitude)
-                if (startNode == null || endNode == null) return@runCatchingIo RouteCalculation.OutOfArea
+                if (startNode == null || endNode == null) return@runCatchingCalculation RouteCalculation.OutOfArea
                 val shortest = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = 0.0)
                     ?.copy(safetyAgeBand = profile.ageBand)
                 val safe = shortest?.let {
@@ -286,6 +328,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     is RouteCalculation.Complete -> {
                         if (BuildConfig.DEBUG) {
+                            val finishedAt = System.nanoTime()
+                            Log.d("RouteCalculation", "inputsMs=${(inputsReadyAt - startedAt) / 1_000_000} graphMs=${(graphReadyAt - inputsReadyAt) / 1_000_000} searchMs=${(finishedAt - graphReadyAt) / 1_000_000} totalMs=${(finishedAt - startedAt) / 1_000_000} graphReused=${previousGraph != null}")
                             val same = result.shortest != null && result.safe != null &&
                                 result.shortest.segments.map { it.from.id to it.to.id } == result.safe.segments.map { it.from.id to it.to.id }
                             Log.d("RouteCalculation", "policy=MIN_EXPOSURE maxDetourRatio=${SafeRouteSearch.MAX_DETOUR_RATIO} age=${profile.ageBand} weights=${profile.weights.facilityWeights} facilities=${facilities.groupingBy { it.type }.eachCount()} cctv=${cctvSites.size} lights=${lightSites.size} images=${images.size} sameRoute=$same shortestMeters=${result.shortest?.totalDistanceMeters} safeMeters=${result.safe?.totalDistanceMeters} shortestScore=${result.shortest?.averageSafetyScore} safeScore=${result.safe?.averageSafetyScore} shortestExposure=${result.shortest?.environmentExposureCost} safeExposure=${result.safe?.environmentExposureCost}")
@@ -590,6 +634,14 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (error: Throwable) {
+        Result.failure(error)
+    }
+
+    private suspend fun <T> runCatchingCalculation(block: () -> T): Result<T> = try {
+        Result.success(withContext(Dispatchers.Default) { block() })
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (error: Exception) {
         Result.failure(error)
     }
 
