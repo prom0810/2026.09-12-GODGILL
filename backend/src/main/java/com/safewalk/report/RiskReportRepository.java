@@ -17,6 +17,9 @@ public interface RiskReportRepository extends JpaRepository<RiskReport, Long> {
             Pageable pageable
     );
 
+    /** 내가 작성한 제보 목록 (반려 포함, 최신순). 같은 시각에는 최신 ID가 먼저 온다. */
+    Slice<RiskReport> findByUser_UserIdOrderByCreatedAtDescReportIdDesc(Long userId, Pageable pageable);
+
     /** 본인이 작성한 제보 1건 */
     Optional<RiskReport> findByReportIdAndUser_UserId(Long reportId, Long userId);
 

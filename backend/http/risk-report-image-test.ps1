@@ -271,9 +271,11 @@ $bad = Copy-Fields $baseFields; $bad.Remove("lng")
 $r = Send-Multipart -Method "POST" -Path "/api/risk-reports" -Token $token -Fields $bad
 Test-Case "11. 필수 값(lng) 누락 거부" $r 400
 
-# 12. 다른 사용자가 조회 → 404
+# 12. 다른 사용자도 반려되지 않은 제보는 조회할 수 있다 (커뮤니티 목록과 같은 규칙) → 200, mine=false
 $r = Send-Api -Method "GET" -Path "/api/risk-reports/$reportId" -Token $otherToken
-Test-Case "12. 다른 사용자의 제보 조회 거부" $r 404
+Test-Case "12. 다른 사용자의 제보 조회 (mine=false)" $r 200 {
+    param($res) if ($res.Body.data.mine -eq $false) { $true } else { "mine: $($res.Body.data.mine)" }
+}
 
 # 13. 다른 사용자가 사진 추가 → 404
 $r = Send-Multipart -Method "POST" -Path "/api/risk-reports/$reportId/images" -Token $otherToken -Files @((Png "x.png"))
@@ -319,6 +321,43 @@ Test-Case "18. 파일 없는 사진 추가 요청 거부" $r 400
 # 19. 토큰 없이 작성 → 401
 $r = Send-Multipart -Method "POST" -Path "/api/risk-reports" -Fields $baseFields
 Test-Case "19. 토큰 없이 제보 작성 거부" $r 401
+
+# ── 내 제보 목록 (GET /api/risk-reports/me) ───────────────────────────
+$anonFields = Copy-Fields $baseFields
+$anonFields["anonymous"] = "true"
+$anonFields["description"] = "익명 제보 (테스트 $Run)"
+$r = Send-Multipart -Method "POST" -Path "/api/risk-reports" -Token $token -Fields $anonFields
+Test-Case "20. 익명 제보 작성" $r 200
+$anonId = $r.Body.data.reportId
+
+$r = Send-Api -Method "GET" -Path "/api/risk-reports/me" -Token $token
+Test-Case "21. 내 제보 목록: 내가 쓴 3건, 최신순, 익명 제보 포함" $r 200 {
+    param($res)
+    $items = @($res.Body.data.items)
+    if ($items.Count -ne 3) { return "건수: $($items.Count)" }
+    if ($items[0].reportId -ne $anonId) { return "맨 위가 방금 쓴 익명 제보가 아님: $($items[0].reportId)" }
+    if (@($items | Where-Object { $_.mine -ne $true }).Count -gt 0) { return "mine=false인 항목이 있음" }
+    if ($res.Body.data.hasNext -ne $false) { return "hasNext: $($res.Body.data.hasNext)" }
+    $true
+}
+
+$r = Send-Api -Method "GET" -Path "/api/risk-reports/me?page=0&size=2" -Token $token
+Test-Case "22. 내 제보 목록 페이지 나누기 (2건 + 다음 있음)" $r 200 {
+    param($res)
+    if (@($res.Body.data.items).Count -ne 2 -or $res.Body.data.hasNext -ne $true) { return "건수 $(@($res.Body.data.items).Count), hasNext $($res.Body.data.hasNext)" }
+    $true
+}
+
+$r = Send-Api -Method "GET" -Path "/api/risk-reports/me" -Token $otherToken
+Test-Case "23. 다른 사용자의 내 제보 목록은 0건" $r 200 {
+    param($res) if (@($res.Body.data.items).Count -eq 0) { $true } else { "건수: $(@($res.Body.data.items).Count)" }
+}
+
+$r = Send-Api -Method "GET" -Path "/api/risk-reports/me?size=51" -Token $token
+Test-Case "24. size 51 → 400" $r 400
+
+$r = Send-Api -Method "GET" -Path "/api/risk-reports/me"
+Test-Case "25. 토큰 없이 내 제보 목록 → 401" $r 401
 
 # ── 요약 ──────────────────────────────────────────────────────────────
 $total = $script:passCount + $script:failCount
