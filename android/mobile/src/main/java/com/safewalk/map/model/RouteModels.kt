@@ -3,6 +3,9 @@ package com.safewalk.map.model
 /** 도로망 그래프의 정점(교차점/노드) */
 data class RouteNode(val id: String, val lat: Double, val lon: Double)
 
+/** 자동으로 선택한 장소의 출발 출구. 검색한 장소명과 분리해 표시·저장한다. */
+data class RouteStartAccess(val name: String, val node: RouteNode)
+
 /**
  * 구간 점수 계산에 실제로 반영된 안전시설 1개 (서버 segment_facility로 저장된다).
  *

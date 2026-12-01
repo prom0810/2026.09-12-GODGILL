@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Point
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -17,10 +18,16 @@ class CctvOverlayView(context: Context, attrs: AttributeSet? = null) : View(cont
     private val density = resources.displayMetrics.density
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(0, 145, 234) }
     private val lensPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val supportPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        strokeWidth = 1f * density
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val cameraPath = Path()
     private val baseClusterSize = 48f * density
     private val baseMarkerRadius = 6f * density
     private val baseTextSize = 7f * density
-    private val touchRadius = 10f * density
+    private val touchRadius = 24f * density
     private var markerRadius = baseMarkerRadius
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -52,6 +59,7 @@ class CctvOverlayView(context: Context, attrs: AttributeSet? = null) : View(cont
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         clusters.forEach { cluster ->
+            canvas.drawCircle(cluster.x, cluster.y, markerRadius + density, lensPaint)
             canvas.drawCircle(cluster.x, cluster.y, markerRadius, fillPaint)
             if (cluster.site.cameraCount > 1) {
                 canvas.drawText(
@@ -61,7 +69,20 @@ class CctvOverlayView(context: Context, attrs: AttributeSet? = null) : View(cont
                     textPaint,
                 )
             } else {
-                canvas.drawCircle(cluster.x, cluster.y, markerRadius * 0.38f, lensPaint)
+                val x = cluster.x
+                val y = cluster.y
+                val r = markerRadius
+                canvas.drawRoundRect(x - .6f * r, y - .4f * r, x + .25f * r, y + .2f * r,
+                    .12f * r, .12f * r, lensPaint)
+                cameraPath.reset()
+                cameraPath.moveTo(x + .32f * r, y - .25f * r)
+                cameraPath.lineTo(x + .65f * r, y - .45f * r)
+                cameraPath.lineTo(x + .65f * r, y + .25f * r)
+                cameraPath.lineTo(x + .32f * r, y + .05f * r)
+                cameraPath.close()
+                canvas.drawPath(cameraPath, lensPaint)
+                canvas.drawLine(x - .15f * r, y + .2f * r, x - .15f * r, y + .5f * r, supportPaint)
+                canvas.drawLine(x - .15f * r, y + .5f * r, x + .3f * r, y + .5f * r, supportPaint)
             }
         }
     }

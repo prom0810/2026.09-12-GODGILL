@@ -39,9 +39,9 @@ object RouteSafetyScorer {
     var riskZones: List<RiskZone> = MOCK_RISK_ZONES
 
     // 검색 거리 감쇠용 휴리스틱이며 실제 촬영·조명 도달 범위가 아니다.
-    private const val CCTV_BOOST_RADIUS_M = 150.0
-    private const val SECURITY_LIGHT_BOOST_RADIUS_M = 100.0
-    private const val FACILITY_BOOST_RADIUS_M = 150.0
+    internal const val CCTV_BOOST_RADIUS_M = 150.0
+    internal const val SECURITY_LIGHT_BOOST_RADIUS_M = 100.0
+    internal const val FACILITY_BOOST_RADIUS_M = 150.0
     private const val IMAGE_RADIUS_M = 50.0
     private const val IMAGE_RISK_WEIGHT = 0.15
     private const val NEUTRAL_SCORE = 0.5

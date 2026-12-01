@@ -7,6 +7,10 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
 
 enum class FacilityType { SECURITY, CONVENIENCE_STORE, FIRE }
 
@@ -21,11 +25,13 @@ data class Facility(
 
 class NearbyFacilitySearch(private val apiKey: String) {
     fun search(bounds: WmsBounds, forRoute: Boolean = false): List<Facility> {
-        val facilities = buildList {
-            addAll(searchKeyword("경찰", FacilityType.SECURITY, bounds, forRoute))
-            addAll(searchCategory("CS2", FacilityType.CONVENIENCE_STORE, bounds, forRoute))
-            addAll(searchKeyword("소방서", FacilityType.FIRE, bounds, forRoute))
-            addAll(searchKeyword("119안전센터", FacilityType.FIRE, bounds, forRoute))
+        val facilities = runBlocking(Dispatchers.IO) {
+            listOf(
+                async { searchKeyword("경찰", FacilityType.SECURITY, bounds, forRoute) },
+                async { searchCategory("CS2", FacilityType.CONVENIENCE_STORE, bounds, forRoute) },
+                async { searchKeyword("소방서", FacilityType.FIRE, bounds, forRoute) },
+                async { searchKeyword("119안전센터", FacilityType.FIRE, bounds, forRoute) },
+            ).awaitAll().flatten()
         }.distinctBy { it.id.ifBlank { "${it.type}:${it.latitude}:${it.longitude}" } }
         return selectFacilities(facilities, bounds, forRoute)
     }

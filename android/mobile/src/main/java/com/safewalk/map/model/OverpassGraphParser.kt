@@ -46,30 +46,35 @@ internal class OverpassGraphParser {
         }
 
         val rawEdges = mutableListOf<RawEdge>()
+        val cctvIndex = NearbyPointIndex(safetyData.cctvSites, CctvSite::latitude, CctvSite::longitude)
+        val lightIndex = NearbyPointIndex(safetyData.securityLightSites, SecurityLightSite::latitude, SecurityLightSite::longitude)
+        val facilityIndex = NearbyPointIndex(safetyData.facilities, Facility::latitude, Facility::longitude)
 
         fun collectEdge(fromId: String, toId: String) {
             val from = nodes[fromId] ?: return
             val to = nodes[toId] ?: return
             val distance = RouteSafetyScorer.haversineMeters(from.lat, from.lon, to.lat, to.lon)
             if (distance <= 0.5) return
+            val midLat = (from.lat + to.lat) / 2
+            val midLon = (from.lon + to.lon) / 2
 
             val breakdown = RouteSafetyScorer.score(
-                midLat = (from.lat + to.lat) / 2,
-                midLon = (from.lon + to.lon) / 2,
-                cctvSites = safetyData.cctvSites,
-                securityLightSites = safetyData.securityLightSites,
-                facilities = safetyData.facilities,
+                midLat = midLat,
+                midLon = midLon,
+                cctvSites = cctvIndex.candidates(midLat, midLon, RouteSafetyScorer.CCTV_BOOST_RADIUS_M),
+                securityLightSites = lightIndex.candidates(midLat, midLon, RouteSafetyScorer.SECURITY_LIGHT_BOOST_RADIUS_M),
+                facilities = facilityIndex.candidates(midLat, midLon, RouteSafetyScorer.FACILITY_BOOST_RADIUS_M),
                 weights = safetyData.weights,
                 roadImages = safetyData.roadImages,
                 segment = Pair(from, to),
             )
             rawEdges += RawEdge(fromId, toId, distance, breakdown)
+            rawEdges += RawEdge(toId, fromId, distance, breakdown)
         }
 
         for (way in ways) {
             for (index in 0 until way.size - 1) {
                 collectEdge(way[index], way[index + 1])
-                collectEdge(way[index + 1], way[index])
             }
         }
 
