@@ -333,39 +333,39 @@
                     android:textColor="#343A37"
                     android:text="초기화" />
             </LinearLayout>
-        </LinearLayout>
-        <!-- 경로 결과와 안내 버튼은 옵션을 접어도 표시한다. -->
-        <LinearLayout
-            android:id="@+id/route_guidance_row"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:visibility="gone">
-            <Button
-                android:id="@+id/route_guidance_button"
-                android:layout_width="0dp"
-                android:layout_weight="2"
+            <!-- 안내 중에도 버튼과 경로 결과를 지도 옵션과 함께 접고 펼친다. -->
+            <LinearLayout
+                android:id="@+id/route_guidance_row"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:backgroundTint="#2E7D32"
-                android:textColor="#FFFFFF"
-                android:text="@string/route_guidance_start" />
-            <Button
-                android:id="@+id/route_guidance_stop_button"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:visibility="gone">
+                <Button
+                    android:id="@+id/route_guidance_button"
+                    android:layout_width="0dp"
+                    android:layout_weight="2"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="#2E7D32"
+                    android:textColor="#FFFFFF"
+                    android:text="@string/route_guidance_start" />
+                <Button
+                    android:id="@+id/route_guidance_stop_button"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:backgroundTint="#EEF0EF"
+                    android:textColor="#343A37"
+                    android:text="@string/route_guidance_stop"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/route_result_text"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:backgroundTint="#EEF0EF"
-                android:textColor="#343A37"
-                android:text="@string/route_guidance_stop"
-                android:visibility="gone" />
+                android:layout_marginTop="4dp"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="#202124" />
         </LinearLayout>
-        <TextView
-            android:id="@+id/route_result_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:accessibilityLiveRegion="polite"
-            android:textColor="#202124" />
     </LinearLayout>
 
     <include layout="@layout/layout_bottom_navigation" />
