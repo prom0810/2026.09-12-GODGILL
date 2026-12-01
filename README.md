@@ -924,6 +924,52 @@ M5StickC(CUSTOM)는 기기 도착 후 연결 방식을 정한다 — 테이블·
 - 카드: 유형, 상태(확인 중 / 지도 반영 / 반려), 작성 시각, 내용 요약, 사진. 탭하면 기존 제보 상세 화면(`ReportDetailActivity`)으로
 - 맨 아래 "더 보기"로 다음 페이지 (`hasNext`)
 
+## 위험구역 관리 (관리자) — 2026-11-23 (backend + android)
+
+관리자가 위험구역을 직접 등록·수정·해결 처리하고, 사용자 제보를 위험구역으로 등록(승인)하거나 반려한다.
+관리자 가입 절차는 나중으로 미루고, 지금은 **DB에서 지정한 계정만** 관리자다.
+
+### 관리자 지정
+- `users.is_admin` (기본 FALSE). Supabase에서 `UPDATE users SET is_admin = TRUE WHERE email = '...';`
+- 로그인·회원가입 응답과 `GET /api/users/me`에 `admin`(true/false)이 추가됐다. 앱은 로그인 때 받은 값으로 관리 버튼을 보여 주므로, 지정한 뒤 **다시 로그인**해야 한다.
+- 관리자가 아니면 관리자 API는 모두 **403**.
+
+### API (JWT 필요, 관리자 전용)
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/api/admin/risk-areas` | 위험구역 전체 (해결된 구역 포함, 최근 등록순) |
+| POST | `/api/admin/risk-areas` | 직접 등록 `{riskType, lat, lng, radius, riskScore, description}` (출처 PUBLIC_DATA) |
+| PATCH | `/api/admin/risk-areas/{id}` | 보낸 값만 수정. `status`: `RESOLVED`(해결 — 경로 점수·알림에서 빠짐) / `ACTIVE`(다시 사용) |
+| POST | `/api/admin/risk-reports/{id}/approve` | 제보를 위험구역으로 등록 `{radius, riskScore, description?}` — 위치·유형은 제보 값, 제보는 APPROVED(지도 반영) |
+| POST | `/api/admin/risk-reports/{id}/reject` | 제보 반려 |
+
+- 값 범위: 반경 10~2000m, 위험 점수 0 초과 1 이하(경로 구간 감점의 최대값, 목업 구역은 0.5~0.7), 설명 500자 이하 → 벗어나면 400
+- 이미 승인·반려된 제보를 다시 처리하면 409, 없는 구역·제보는 404
+- 공개 목록 `GET /api/risk-areas`(토큰 불필요)는 그대로 ACTIVE만 주고, 응답에 `status`·`createdAt`·`updatedAt`이 추가됐다
+- 관리 API를 `/api/admin` 아래에 둔 이유: `/api/risk-areas`는 로그인 없이 열려 있어서(경로 계산용) 같은 경로로는 관리자 확인을 할 수 없다
+
+### 앱 (Android)
+- **마이페이지:** 관리자에게만 "위험구역 관리 (관리자) ›" 버튼 → 위험구역 관리 화면 (사용 중·해결된 구역 목록, 추가, 수정, 해결 처리/다시 사용). 추가할 때 좌표는 현재 위치(없으면 천안역)로 채워지고 "현재 위치로 채우기" 버튼도 있다
+- **제보 상세:** 관리자가 처리 전 제보를 열면 "위험구역으로 등록"(반경·위험 점수·설명 입력)과 "반려" 버튼이 보인다. 제보 목록 카드에는 "눌러서 위험구역으로 등록하거나 반려하기" 안내가 나온다
+- 관리 작업 뒤에는 그 폰의 위험구역 목록을 바로 다시 받는다. 다른 사용자 폰은 기존처럼 앱 시작·6시간마다 갱신된다. 이미 계산해 둔 도로 그래프 점수는 앱을 다시 켜야 새 구역이 반영된다
+
+### 지도 위험구역 표시 (2026-11-30, android)
+- 지도 레이어 토글에 **"위험구역"** 추가 (기본 켜짐). 위험구역을 반투명 빨간 원으로 그리고, 위험 점수가 클수록 진하게 칠한다. 원이 충분히 크면 가운데에 구역 설명을 쓴다
+- 데이터는 경로 점수·안내 중 알림과 같은 목록(`RouteSafetyScorer.riskZones`: 앱 시작 시 서버에서 받아 6시간마다 갱신, 못 받으면 목업)
+- 원은 마커·경로선 아래에 그리고 터치를 받지 않는다 (큰 원 위에서도 지도 이동·확대 가능)
+- 파일: `map/view/RiskZoneOverlayView`(신규), `MapActivity`, `activity_map.xml`, `strings.xml`
+
+### 추가/수정된 파일
+- backend: `report/RiskAreaAdminController`·`RiskAreaAdminService`·`RiskAreaAdminRequests`·`RiskAreaNotFoundException`·`RiskReportStateException`(신규), `RiskArea`(등록·수정), `RiskReport`(승인·반려), `RiskAreaResponse`(status·시각), 저장소 2개, `auth/ForbiddenException`(403), `AuthResponse`·`UserResponse`(admin), `User`(is_admin), `UserService.getActiveAdmin`, `GlobalExceptionHandler`
+- db: `13_users_admin_20261123.sql`, `01_full_schema.sql`
+- android: `report/RiskAreaAdminRepository`, `report/view/RiskAreaAdminActivity`·`RiskAreaForms`(신규), `ReportDetailActivity`·`ReportActivity`(관리자 버튼·안내), `mypage/MyActivity`, `auth/TokenStore`·`AuthApi`·`AuthModels`(admin 저장), 레이아웃 3개, `AndroidManifest`
+- 테스트: `http/risk-area-admin-test.ps1`(신규), 단위 테스트 `RiskAreaAdminServiceTest`
+
+### 적용·테스트 방법
+1. Supabase에서 `backend/db/v3/13_users_admin_20261123.sql` 실행 → 관리자 계정 `UPDATE ... is_admin = TRUE`
+2. 백엔드 실행 → `powershell -ExecutionPolicy Bypass -File .\http\risk-area-admin-test.ps1 -AdminEmail 관리자이메일 -AdminPassword 비밀번호` (테스트로 만든 구역은 마지막에 해결 처리됨)
+3. 앱에서 관리자 계정으로 다시 로그인 → 마이페이지 "위험구역 관리", 제보 상세 관리자 버튼 확인
+
 
 ## 다운받아 실행할 때 확인/수정할 것
 

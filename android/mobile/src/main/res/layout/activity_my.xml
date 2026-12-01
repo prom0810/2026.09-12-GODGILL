@@ -75,6 +75,18 @@
             android:textColor="#343A37"
             android:textSize="14sp"
             android:visibility="gone" />
+        <Button
+            android:id="@+id/my_risk_area_admin_button"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/map_panel_background"
+            android:gravity="start|center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="위험구역 관리 (관리자)  ›"
+            android:textColor="#343A37"
+            android:textSize="14sp"
+            android:visibility="gone" />
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

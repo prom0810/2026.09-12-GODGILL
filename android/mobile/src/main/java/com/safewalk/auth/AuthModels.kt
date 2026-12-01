@@ -30,4 +30,6 @@ data class AuthApiResult(
     val email: String,
     val userType: String,
     val accessToken: String,
+    /** 관리자 여부 (서버 users.is_admin). true면 위험구역 관리·제보 승인 버튼을 보여 준다 */
+    val admin: Boolean = false,
 )

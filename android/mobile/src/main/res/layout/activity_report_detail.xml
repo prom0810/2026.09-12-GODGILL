@@ -73,6 +73,75 @@
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
+                <!-- 상태 설명 한 줄 -->
+                <TextView
+                    android:id="@+id/report_detail_state_note"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:textColor="#737A77"
+                    android:textSize="13sp" />
+
+                <!-- 반려 사유: 반려된 내 제보에만 (관리자 화면 포함) -->
+                <TextView
+                    android:id="@+id/report_detail_reject_reason"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/map_filter_unchecked"
+                    android:padding="12dp"
+                    android:textColor="#4A504D"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
+
+                <!-- 관리자 전용: 처리 전 제보를 위험구역으로 등록하거나 반려 -->
+                <LinearLayout
+                    android:id="@+id/report_detail_admin"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/map_panel_background"
+                    android:orientation="vertical"
+                    android:padding="16dp"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="관리자 처리"
+                        android:textColor="#171A19"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/report_detail_approve"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#252A28"
+                            android:text="위험구역으로 등록"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp" />
+
+                        <Button
+                            android:id="@+id/report_detail_reject"
+                            android:layout_width="0dp"
+                            android:layout_height="46dp"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:backgroundTint="#E9EEEB"
+                            android:text="반려"
+                            android:textColor="#343A37"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -137,6 +206,7 @@
                 </LinearLayout>
 
                 <TextView
+                    android:id="@+id/report_detail_images_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="24dp"
@@ -150,6 +220,17 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
+
+                <!-- 처리 대기 중인 내 제보만: 사진 추가 (제보당 최대 3장) -->
+                <Button
+                    android:id="@+id/report_detail_add_image"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="12dp"
+                    android:backgroundTint="#E9EEEB"
+                    android:text="+ 사진 추가"
+                    android:textColor="#343A37"
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

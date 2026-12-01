@@ -22,7 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
  *  - 커뮤니티 목록 (GET /api/risk-reports): 반려된 제보를 뺀 모든 사용자의 제보
  *  - 내 제보 목록 (GET /api/risk-reports/me): 내가 쓴 제보 전체. 반려된 제보도 포함해 처리 결과를 확인할 수 있다
  *
- * 승인/반려(관리자)는 아직 없다.
+ * 승인/반려는 관리자 기능(RiskAreaAdminService)에 있다. 반려 사유는 작성자 본인에게만 보인다.
  */
 @Service
 public class RiskReportService {
@@ -102,6 +102,16 @@ public class RiskReportService {
         Slice<RiskReport> reports = reportRepository.findByUser_UserIdOrderByCreatedAtDescReportIdDesc(
                 userId, PageRequest.of(page, size));
         return toPage(reports, userId, page, size);
+    }
+
+    /** GET /api/risk-reports/me/summary — 내 제보의 상태별 개수 */
+    @Transactional(readOnly = true)
+    public ReportStatusSummary getMySummary(Long userId) {
+        userService.getActiveUser(userId);
+        return new ReportStatusSummary(
+                reportRepository.countByUser_UserIdAndStatus(userId, ReportStatus.PENDING),
+                reportRepository.countByUser_UserIdAndStatus(userId, ReportStatus.APPROVED),
+                reportRepository.countByUser_UserIdAndStatus(userId, ReportStatus.REJECTED));
     }
 
     private static void validatePage(int page, int size) {

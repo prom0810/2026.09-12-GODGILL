@@ -3,6 +3,7 @@ package com.safewalk.global;
 import com.safewalk.auth.DuplicateEmailException;
 import com.safewalk.auth.DuplicatePhoneException;
 import com.safewalk.auth.InvalidCredentialsException;
+import com.safewalk.auth.ForbiddenException;
 import com.safewalk.auth.UnauthorizedException;
 import com.safewalk.emergency.EmergencyAlreadyOpenException;
 import com.safewalk.emergency.EmergencyNotFoundException;
@@ -14,7 +15,9 @@ import com.safewalk.guardian.GuardianVerificationException;
 import com.safewalk.guardian.VerificationTooSoonException;
 import com.safewalk.location.LocationNotFoundException;
 import com.safewalk.notification.NotificationNotFoundException;
+import com.safewalk.report.RiskAreaNotFoundException;
 import com.safewalk.report.RiskReportNotFoundException;
+import com.safewalk.report.RiskReportStateException;
 import com.safewalk.route.RouteNotFoundException;
 import com.safewalk.route.RouteStateException;
 import com.safewalk.sensor.SensorStreamException;
@@ -91,6 +94,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotificationNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotificationNotFound(NotificationNotFoundException e) {
         return fail(HttpStatus.NOT_FOUND, e, "알림을 찾을 수 없습니다.");
+    }
+
+    @ExceptionHandler(RiskAreaNotFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleRiskAreaNotFound(RiskAreaNotFoundException e) {
+        return fail(HttpStatus.NOT_FOUND, e, "위험구역을 찾을 수 없습니다.");
+    }
+
+    /** 이미 승인·반려된 제보를 다시 처리 → 409 */
+    @ExceptionHandler(RiskReportStateException.class)
+    public ResponseEntity<ApiResponse<Void>> handleRiskReportState(RiskReportStateException e) {
+        return fail(HttpStatus.CONFLICT, e, "이미 처리된 제보입니다.");
     }
 
     @ExceptionHandler(RiskReportNotFoundException.class)
@@ -260,6 +274,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     public ResponseEntity<ApiResponse<Void>> handleInvalidCredentials(InvalidCredentialsException e) {
         return fail(HttpStatus.UNAUTHORIZED, e, "인증에 실패했습니다.");
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ApiResponse<Void>> handleForbidden(ForbiddenException e) {
+        return fail(HttpStatus.FORBIDDEN, e, "권한이 없습니다.");
     }
 
     @ExceptionHandler(UnauthorizedException.class)

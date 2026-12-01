@@ -67,6 +67,12 @@ public class RiskReportController {
         return ApiResponse.ok(riskReportService.getMyReports(userId, page, size));
     }
 
+    /** 내 제보 상태별 개수 (처리 대기 / 위험구역 등록 / 반려) */
+    @GetMapping("/me/summary")
+    public ApiResponse<ReportStatusSummary> mySummary(@LoginUser Long userId) {
+        return ApiResponse.ok(riskReportService.getMySummary(userId));
+    }
+
     @GetMapping("/{reportId}")
     public ApiResponse<RiskReportResponse> getReport(@LoginUser Long userId, @PathVariable Long reportId) {
         return ApiResponse.ok(riskReportService.getReport(userId, reportId));
