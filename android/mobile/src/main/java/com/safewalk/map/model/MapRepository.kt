@@ -13,6 +13,7 @@ interface MapRepository {
     fun loadCctvSites(): List<CctvSite>
     fun loadSecurityLightSites(): List<SecurityLightSite>
     fun searchPlaces(query: String): List<Place>
+    fun calculateRoutes(graph: RouteGraph, start: Place, end: Place): RoutePlan
     fun buildRouteGraph(
         cctvSites: List<CctvSite>,
         securityLightSites: List<SecurityLightSite>,
@@ -38,6 +39,8 @@ class DefaultMapRepository(
     private val cctvRepository = CheonanCctvRepository(assets)
     private val securityLightRepository = SecurityLightRepository(assets)
     private val routeFacilities = TimedDataCache<List<Facility>>(5 * 60_000L)
+    private val stationAccess = StationAccessCatalog(assets)
+    private val routePlanner = MultiEntranceRoutePlanner(stationAccess)
 
     override val canLoadSafeMap: Boolean = safeMapClient != null
     override val canSearchPlaces: Boolean = placeSearch != null
@@ -63,11 +66,17 @@ class DefaultMapRepository(
         "Kakao REST API key is missing"
     }.search(query)
 
+    override fun calculateRoutes(graph: RouteGraph, start: Place, end: Place): RoutePlan =
+        routePlanner.calculate(graph, start, end)
+
     override fun buildRouteGraph(
         cctvSites: List<CctvSite>,
         securityLightSites: List<SecurityLightSite>,
         facilities: List<Facility>,
         weights: RouteSafetyWeights,
         roadImages: List<RoadImageObservation>,
-    ): RouteGraph = routeGraphProvider.buildGraph(cctvSites, securityLightSites, facilities, weights, roadImages)
+    ): RouteGraph = stationAccess.connect(
+        routeGraphProvider.buildGraph(cctvSites, securityLightSites, facilities, weights, roadImages),
+        RouteSafetyData(cctvSites, securityLightSites, facilities, weights, roadImages),
+    )
 }

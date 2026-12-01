@@ -865,14 +865,16 @@ class MapActivity : ComponentActivity() {
     }
 
     private fun redrawRouteOverlay(map: KakaoMap, route: RouteUiState) {
-        val startScreen = route.startPoint?.let {
+        val result = route.displayedResult
+        val startScreen = result?.startAccess?.node?.let {
+            map.toScreenPoint(LatLng.from(it.lat, it.lon))
+        } ?: route.startPoint?.let {
             map.toScreenPoint(LatLng.from(it.latitude, it.longitude))
         }
         val endScreen = route.endPoint?.let {
             map.toScreenPoint(LatLng.from(it.latitude, it.longitude))
         }
         routeOverlay.setStartEnd(startScreen, endScreen)
-        val result = route.displayedResult
         if (result == null) {
             routeOverlay.setRoute(emptyList(), shortestRouteColor)
             return
@@ -893,6 +895,10 @@ class MapActivity : ComponentActivity() {
     private fun renderRouteSummary(route: RouteUiState) {
         if (route.isLoading || route.shortestResult == null && route.safeResult == null) return
         routeResultText.text = buildString {
+            route.displayedResult?.startAccess?.let {
+                append(getString(R.string.route_start_access_selected, it.name))
+                append("\n")
+            }
             route.displayedResult?.safetyAgeBand?.let {
                 append(getString(R.string.route_age_band_applied, it.label))
                 append("\n")
@@ -1342,6 +1348,7 @@ class MapActivity : ComponentActivity() {
             R.string.route_loading,
             R.string.route_network_failed,
             R.string.route_out_of_area,
+            R.string.route_station_access_unavailable,
             R.string.route_not_found,
             R.string.route_history_applied,
         )

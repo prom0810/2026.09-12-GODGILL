@@ -31,6 +31,7 @@ object RouteAStar {
         val totalDistanceMeters: Double,
         val averageSafetyScore: Double,
         val safetyAgeBand: RouteAgeBand? = null,
+        val startAccess: RouteStartAccess? = null,
     ) {
         val environmentExposureCost: Double get() = totalDistanceMeters * (1 - averageSafetyScore)
     }

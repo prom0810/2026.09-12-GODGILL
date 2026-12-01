@@ -34,6 +34,17 @@ class RouteGuidanceRequestTest {
     }
 
     @Test
+    fun `automatically chosen station exit is saved as the actual route start`() {
+        val route = result().copy(startAccess = RouteStartAccess("천안역 2번 출구", start))
+        val body = buildRouteStartRequest(route, "천안역", "목적지")
+        val first = body.getJSONArray("points").getJSONObject(0)
+
+        assertEquals("천안역 2번 출구", first.getString("name"))
+        assertEquals(start.lat, first.getDouble("lat"), 1e-9)
+        assertEquals(start.lon, first.getDouble("lng"), 1e-9)
+    }
+
+    @Test
     fun `segments carry safety score risk penalty and applied facilities`() {
         val body = buildRouteStartRequest(result(), "A", "B")
         val segments = body.getJSONArray("segments")

@@ -69,4 +69,6 @@
     <string name="map_safety_menu_close">SOS·내 위치·위치 공유 메뉴 닫기</string>
     <string name="map_safety_menu_emergency">SOS 진행 중</string>
     <string name="map_safety_menu_sharing">위치 공유 중</string>
+    <string name="route_start_access_selected">%1$s에서 출발 · 자동 선택</string>
+    <string name="route_station_access_unavailable">천안역 출구와 보행로를 연결하지 못했습니다. 도로 데이터를 확인해 주세요.</string>
 </resources>

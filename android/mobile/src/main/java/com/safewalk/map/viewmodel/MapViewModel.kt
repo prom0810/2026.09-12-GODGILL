@@ -18,7 +18,7 @@ import com.safewalk.map.model.DefaultMapRepository
 import com.safewalk.map.model.MapRepository
 import com.safewalk.map.model.Place
 import com.safewalk.map.model.PlaceSearchException
-import com.safewalk.map.model.RouteAStar
+import com.safewalk.map.model.RoutePlan
 import com.safewalk.map.model.SafeRouteSearch
 import com.safewalk.map.model.HistoryKind
 import com.safewalk.map.model.RouteGraph
@@ -307,29 +307,33 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             runCatchingCalculation {
                 // 동일 입력으로 최단/안전을 바꿀 때에는 이미 계산한 두 경로를 즉시 사용한다.
                 if (previousGraph != null && state.route.shortestResult != null && state.route.safeResult != null) {
-                    return@runCatchingCalculation RouteCalculation.Complete(state.route.shortestResult, state.route.safeResult)
+                    return@runCatchingCalculation RoutePlan.Complete(state.route.shortestResult, state.route.safeResult)
                 }
-                val startNode = graph.nearestNode(start.latitude, start.longitude)
-                val endNode = graph.nearestNode(end.latitude, end.longitude)
-                if (startNode == null || endNode == null) return@runCatchingCalculation RouteCalculation.OutOfArea
-                val shortest = RouteAStar.findRoute(graph, startNode.id, endNode.id, safetyWeight = 0.0)
-                    ?.copy(safetyAgeBand = profile.ageBand)
-                val safe = shortest?.let {
-                    SafeRouteSearch.findRoute(graph, startNode.id, endNode.id,
-                        it.totalDistanceMeters * (1 + SafeRouteSearch.MAX_DETOUR_RATIO))
-                        ?.copy(safetyAgeBand = profile.ageBand)
+                when (val plan = repository.calculateRoutes(graph,
+                    Place(state.route.startName, "", start.latitude, start.longitude),
+                    Place(state.route.endName, "", end.latitude, end.longitude),
+                )) {
+                    is RoutePlan.Complete -> plan.copy(
+                        shortest = plan.shortest?.copy(safetyAgeBand = profile.ageBand),
+                        safe = plan.safe?.copy(safetyAgeBand = profile.ageBand),
+                    )
+                    else -> plan
                 }
-                RouteCalculation.Complete(shortest, safe)
             }.onSuccess { result ->
                 when (result) {
-                    RouteCalculation.OutOfArea -> {
+                    RoutePlan.OutOfArea -> {
                         _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
                         showMessage(R.string.route_out_of_area)
                     }
-                    is RouteCalculation.Complete -> {
+                    RoutePlan.AccessUnavailable -> {
+                        _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
+                        showMessage(R.string.route_station_access_unavailable)
+                    }
+                    is RoutePlan.Complete -> {
                         if (BuildConfig.DEBUG) {
                             val finishedAt = System.nanoTime()
                             Log.d("RouteCalculation", "inputsMs=${(inputsReadyAt - startedAt) / 1_000_000} graphMs=${(graphReadyAt - inputsReadyAt) / 1_000_000} searchMs=${(finishedAt - graphReadyAt) / 1_000_000} totalMs=${(finishedAt - startedAt) / 1_000_000} graphReused=${previousGraph != null}")
+                            Log.d("RouteCalculation", "shortestStartAccess=${result.shortest?.startAccess?.name} safeStartAccess=${result.safe?.startAccess?.name}")
                             val same = result.shortest != null && result.safe != null &&
                                 result.shortest.segments.map { it.from.id to it.to.id } == result.safe.segments.map { it.from.id to it.to.id }
                             Log.d("RouteCalculation", "policy=MIN_EXPOSURE maxDetourRatio=${SafeRouteSearch.MAX_DETOUR_RATIO} age=${profile.ageBand} weights=${profile.weights.facilityWeights} facilities=${facilities.groupingBy { it.type }.eachCount()} cctv=${cctvSites.size} lights=${lightSites.size} images=${images.size} sameRoute=$same shortestMeters=${result.shortest?.totalDistanceMeters} safeMeters=${result.safe?.totalDistanceMeters} shortestScore=${result.shortest?.averageSafetyScore} safeScore=${result.safe?.averageSafetyScore} shortestExposure=${result.shortest?.environmentExposureCost} safeExposure=${result.safe?.environmentExposureCost}")
@@ -455,7 +459,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             showMessage(R.string.route_guidance_too_long)
             return
         }
-        val startName = route.startName.ifBlank { "출발지" }
+        val startName = result.startAccess?.name ?: route.startName.ifBlank { "출발지" }
         val endName = route.endName.ifBlank { "도착지" }
         guidanceJob?.cancel()
         guidanceJob = viewModelScope.launch {
@@ -654,12 +658,4 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun Place.toGeoPoint() = GeoPoint(latitude, longitude)
-
-    private sealed interface RouteCalculation {
-        data object OutOfArea : RouteCalculation
-        data class Complete(
-            val shortest: RouteAStar.RouteResult?,
-            val safe: RouteAStar.RouteResult?,
-        ) : RouteCalculation
-    }
 }
