@@ -193,14 +193,6 @@ private fun LoginPage(
             )
         }
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = {},
-            shape = RoundedCornerShape(5.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink),
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-        ) {
-            Text("○  카카오로 계속하기", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-        }
         TextButton(
             onClick = onContinueAsGuest,
             modifier = Modifier.fillMaxWidth(),
