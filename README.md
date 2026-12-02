@@ -679,7 +679,7 @@ powershell -ExecutionPolicy Bypass -File .\http\sos-test.ps1
 
 ## 경로 안내 기록 저장 · 보관 정책 — 2026-11-10 (backend + android)
 
-경로 계산(최단·안전 A*)은 지금처럼 앱이 하고, 사용자가 **"안내 시작"을 누른 경로만** 서버에 저장한다.
+경로 계산은 앱이 하고, 사용자가 **"안내 시작"을 누른 경로만** 서버에 저장한다. 2026-11-24 기준 최단 경로는 거리 기반 A*, 안전 경로는 최단 거리의 120% 이내에서 `Σ(거리 × (1 - 구간 환경점수))`가 가장 작은 길을 선택한다. 연령별 시설 가중치와 현재 계산식은 [경로 정책 설명](backend/db/v3/route-age-weights.md)을 참고한다.
 구간별 점수 내역(위험구역 감점, 점수에 반영된 안전시설)도 함께 저장해서, 나중에 낙상 감지·경로 이탈 알림이
 "어느 구간에서" 일어났는지 연결할 수 있게 했다. DB 스키마 변경은 없다 (v3 `route`, `route_point`,
 `route_segment`, `segment_facility` 사용).
@@ -718,10 +718,10 @@ POST /api/routes
 | DB 컬럼 | 값 |
 |---|---|
 | `route.estimated_time` | 예상 소요 시간 **(초)**, 보행 분당 67m 기준 |
-| `route.safety_score` | 화면에 보여 준 경로 평균 안전점수 (0~1) |
-| `route_point` | A* 경로의 도로 노드 전부. 첫 지점 `START`, 마지막 `END`, 나머지 `WAYPOINT` (이름은 출발·도착만) |
-| `route_segment.safety_score` | A*가 실제로 쓴 정규화 안전점수 (0~1, 불러온 지도 범위 기준 상대값) |
-| `route_segment.risk_score` | 위험구역 감점의 합 (절대값, 위험구역 밖이면 0) — `위험도 × (1 − 중심까지 거리/반경)` |
+| `route.safety_score` | 화면에 보여 준 거리 가중 평균 환경점수 (0~1) |
+| `route_point` | 선택 경로의 도로 노드 전부. 첫 지점 `START`, 마지막 `END`, 나머지 `WAYPOINT` (이름은 출발·도착만) |
+| `route_segment.safety_score` | 고정 기준 구간 환경점수 (0~1). 현재는 도로망 Min-Max 정규화를 사용하지 않음 |
+| `route_segment.risk_score` | 목업 위험구역 감점과 이미지 위험 감점의 합 |
 | `segment_facility` | 그 구간 점수에 보너스를 준 시설 (CCTV·보안등·주변시설 중 가장 가까운 각 1개, 반경 안일 때만) |
 | `segment_facility.facility_type` | `CCTV`, `STREET_LIGHT`(보안등), `POLICE`, `CONVENIENCE_STORE`, `FIRE_STATION` |
 
@@ -912,17 +912,14 @@ M5StickC(CUSTOM)는 기기 도착 후 연결 방식을 정한다 — 테이블·
 |---|---|---|
 | GET | `/api/risk-reports/me?page=0&size=20` | 내가 쓴 제보 (최신순). 응답 형태는 `GET /api/risk-reports`와 같다 (`items`, `page`, `size`, `hasNext`) |
 
-- 커뮤니티 목록과 달리 **반려(REJECTED)된 제보도 포함**한다. `status`로 처리 결과를 보여 주면 된다 (PENDING 확인 중 / APPROVED 지도 반영 / REJECTED 반려)
+- 커뮤니티 목록과 달리 **반려(REJECTED)된 제보도 포함**한다. `status`로 처리 결과를 보여 주면 된다 (PENDING 처리 대기 / APPROVED 위험구역 등록 / REJECTED 반려)
 - 익명으로 쓴 제보도 나온다 (`mine: true`, `authorName`은 "익명")
 - `size`는 1~50 (벗어나면 400), JWT 필요
-- 반려 사유는 저장하는 곳이 없어 아직 없다 (승인·반려 기능을 만들 때 추가)
+- 반려 사유는 `rejectReason`으로 내려간다 (2026-11-30, 아래 "제보 탭 일반/관리자 분리 · 반려 사유" 참고)
 - 수정한 파일: `report/RiskReportController`, `RiskReportService`, `RiskReportRepository`
 - 테스트: `http/risk-report-image-test.ps1` 20~25번, 단위 테스트 `RiskReportServiceTest`. 같은 스크립트의 12번은 실제 동작(다른 사용자도 반려 안 된 제보는 볼 수 있음)에 맞게 200으로 고쳤다
 
-### ⚠ 프론트(Android) 작업
-- 마이페이지에 "내 제보 ›" 버튼 (로그인 시) → 내 제보 목록 화면
-- 카드: 유형, 상태(확인 중 / 지도 반영 / 반려), 작성 시각, 내용 요약, 사진. 탭하면 기존 제보 상세 화면(`ReportDetailActivity`)으로
-- 맨 아래 "더 보기"로 다음 페이지 (`hasNext`)
+- 앱: 제보 탭의 "내 제보" 메뉴에서 보여 준다 (2026-11-30)
 
 ## 위험구역 관리 (관리자) — 2026-11-23 (backend + android)
 
@@ -941,16 +938,23 @@ M5StickC(CUSTOM)는 기기 도착 후 연결 방식을 정한다 — 테이블·
 | POST | `/api/admin/risk-areas` | 직접 등록 `{riskType, lat, lng, radius, riskScore, description}` (출처 PUBLIC_DATA) |
 | PATCH | `/api/admin/risk-areas/{id}` | 보낸 값만 수정. `status`: `RESOLVED`(해결 — 경로 점수·알림에서 빠짐) / `ACTIVE`(다시 사용) |
 | POST | `/api/admin/risk-reports/{id}/approve` | 제보를 위험구역으로 등록 `{radius, riskScore, description?}` — 위치·유형은 제보 값, 제보는 APPROVED(지도 반영) |
-| POST | `/api/admin/risk-reports/{id}/reject` | 제보 반려 |
+| POST | `/api/admin/risk-reports/{id}/reject` | 제보 반려. 본문 `{ "reason": "..." }` 선택 (200자 이하) |
+| GET | `/api/admin/risk-reports?status=PENDING&page=0&size=20` | 상태별 제보 목록 (반려 포함). PENDING(기본)은 오래된 순, APPROVED·REJECTED는 최신순 |
+| GET | `/api/admin/risk-reports/summary` | 상태별 제보 개수 `{pending, approved, rejected}` (처리 대기 배지) |
 
 - 값 범위: 반경 10~2000m, 위험 점수 0 초과 1 이하(경로 구간 감점의 최대값, 목업 구역은 0.5~0.7), 설명 500자 이하 → 벗어나면 400
 - 이미 승인·반려된 제보를 다시 처리하면 409, 없는 구역·제보는 404
 - 공개 목록 `GET /api/risk-areas`(토큰 불필요)는 그대로 ACTIVE만 주고, 응답에 `status`·`createdAt`·`updatedAt`이 추가됐다
 - 관리 API를 `/api/admin` 아래에 둔 이유: `/api/risk-areas`는 로그인 없이 열려 있어서(경로 계산용) 같은 경로로는 관리자 확인을 할 수 없다
 
-### 앱 (Android)
-- **마이페이지:** 관리자에게만 "위험구역 관리 (관리자) ›" 버튼 → 위험구역 관리 화면 (사용 중·해결된 구역 목록, 추가, 수정, 해결 처리/다시 사용). 추가할 때 좌표는 현재 위치(없으면 천안역)로 채워지고 "현재 위치로 채우기" 버튼도 있다
-- **제보 상세:** 관리자가 처리 전 제보를 열면 "위험구역으로 등록"(반경·위험 점수·설명 입력)과 "반려" 버튼이 보인다. 제보 목록 카드에는 "눌러서 위험구역으로 등록하거나 반려하기" 안내가 나온다
+### 앱 (Android) — 제보 탭 일반/관리자 분리 (2026-11-30)
+- 제보 탭 상단 메뉴를 로그인 응답의 `admin` 값으로 나눈다
+  - 일반 사용자: **전체 제보 / 내 제보 / 제보 작성**. 내 제보는 상태별 개수, 반려 사유, 처리 대기 중인 제보의 사진 추가·삭제(상세 화면)
+  - 관리자: **처리 대기 N / 전체 제보 / 위험구역** + 오른쪽 위 "+ 작성" 버튼
+- **위험구역 메뉴:** 사용 중·해결된 구역 목록, 직접 등록, 수정, 해결 처리/다시 사용 (`RiskAreaAdminSection`). 추가할 때 좌표는 현재 위치(없으면 천안역)로 채워진다
+- **마이페이지:** 관리자에게만 "위험구역 관리 (관리자) ›" 버튼 → 제보 탭의 위험구역 메뉴를 연다 (`ReportActivity.intent(context, Tab.AREAS)`)
+- **처리 대기 카드·제보 상세:** "위험구역으로 등록"(반경·위험 점수·설명)과 "반려"(사유 선택: 중복 제보 / 위치 확인 불가 / 이미 해결됨 / 안전과 관련 없음 / 직접 입력)
+- 상태 표시 통일 (`ReportStatusUi`): 처리 대기 / 위험구역 등록 / 반려
 - 관리 작업 뒤에는 그 폰의 위험구역 목록을 바로 다시 받는다. 다른 사용자 폰은 기존처럼 앱 시작·6시간마다 갱신된다. 이미 계산해 둔 도로 그래프 점수는 앱을 다시 켜야 새 구역이 반영된다
 
 ### 지도 위험구역 표시 (2026-11-30, android)
@@ -959,16 +963,21 @@ M5StickC(CUSTOM)는 기기 도착 후 연결 방식을 정한다 — 테이블·
 - 원은 마커·경로선 아래에 그리고 터치를 받지 않는다 (큰 원 위에서도 지도 이동·확대 가능)
 - 파일: `map/view/RiskZoneOverlayView`(신규), `MapActivity`, `activity_map.xml`, `strings.xml`
 
+### 반려 사유 (2026-11-30)
+- `risk_report.reject_reason` (VARCHAR(200), NULL 허용) 추가. 반려된 제보에만 저장 (`ck_risk_report_reject_reason`)
+- 제보 응답에 `rejectReason` 추가. 반려된 제보는 작성자 본인과 관리자 API에서만 나오므로 다른 사용자에게는 보이지 않는다
+- `GET /api/risk-reports/me/summary`: 내 제보 상태별 개수
+
 ### 추가/수정된 파일
-- backend: `report/RiskAreaAdminController`·`RiskAreaAdminService`·`RiskAreaAdminRequests`·`RiskAreaNotFoundException`·`RiskReportStateException`(신규), `RiskArea`(등록·수정), `RiskReport`(승인·반려), `RiskAreaResponse`(status·시각), 저장소 2개, `auth/ForbiddenException`(403), `AuthResponse`·`UserResponse`(admin), `User`(is_admin), `UserService.getActiveAdmin`, `GlobalExceptionHandler`
-- db: `13_users_admin_20261123.sql`, `01_full_schema.sql`
-- android: `report/RiskAreaAdminRepository`, `report/view/RiskAreaAdminActivity`·`RiskAreaForms`(신규), `ReportDetailActivity`·`ReportActivity`(관리자 버튼·안내), `mypage/MyActivity`, `auth/TokenStore`·`AuthApi`·`AuthModels`(admin 저장), 레이아웃 3개, `AndroidManifest`
+- backend: `report/RiskAreaAdminController`·`RiskAreaAdminService`·`RiskAreaAdminRequests`·`RiskAreaNotFoundException`·`RiskReportStateException`·`ReportStatusSummary`(신규), `RiskArea`(등록·수정), `RiskReport`(승인·반려·반려 사유), `RiskReportResponse`(rejectReason), `RiskAreaResponse`(status·시각), 저장소 2개, `auth/ForbiddenException`(403), `AuthResponse`·`UserResponse`(admin), `User`(is_admin), `UserService.getActiveAdmin`, `GlobalExceptionHandler`
+- db: `15_users_admin_20261123.sql`, `16_risk_report_reject_reason_20261130.sql`, `01_full_schema.sql`, `05_constraint_tests.sql` (파일 번호는 main의 경로 가중치 파일 09~14와 겹치지 않게 15·16)
+- android: `report/RiskAreaAdminRepository`·`ReportImageParts`, `report/view/RiskAreaAdminSection`·`RiskAreaForms`·`ReportStatusUi`(신규), `ReportActivity`·`ReportDetailActivity`, `mypage/MyActivity`, `auth/TokenStore`·`AuthApi`·`AuthModels`(admin 저장), 레이아웃
 - 테스트: `http/risk-area-admin-test.ps1`(신규), 단위 테스트 `RiskAreaAdminServiceTest`
 
 ### 적용·테스트 방법
-1. Supabase에서 `backend/db/v3/13_users_admin_20261123.sql` 실행 → 관리자 계정 `UPDATE ... is_admin = TRUE`
+1. Supabase에서 `backend/db/v3/15_users_admin_20261123.sql` → `16_risk_report_reject_reason_20261130.sql` 순서로 실행 → 관리자 계정 `UPDATE ... is_admin = TRUE`
 2. 백엔드 실행 → `powershell -ExecutionPolicy Bypass -File .\http\risk-area-admin-test.ps1 -AdminEmail 관리자이메일 -AdminPassword 비밀번호` (테스트로 만든 구역은 마지막에 해결 처리됨)
-3. 앱에서 관리자 계정으로 다시 로그인 → 마이페이지 "위험구역 관리", 제보 상세 관리자 버튼 확인
+3. 앱에서 관리자 계정으로 다시 로그인 → 제보 탭 "처리 대기"·"위험구역" 메뉴, 마이페이지 "위험구역 관리" 버튼 확인
 
 
 ## 다운받아 실행할 때 확인/수정할 것

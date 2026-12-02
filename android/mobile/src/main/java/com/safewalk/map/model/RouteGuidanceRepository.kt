@@ -94,7 +94,7 @@ fun buildRouteStartRequest(result: RouteAStar.RouteResult, startName: String, en
     nodes.forEachIndexed { index, node ->
         val point = JSONObject().put("lat", node.lat).put("lng", node.lon)
         when (index) {
-            0 -> startName.takeIf { it.isNotBlank() }?.let { point.put("name", it) }
+            0 -> (result.startAccess?.name ?: startName).takeIf { it.isNotBlank() }?.let { point.put("name", it) }
             nodes.lastIndex -> endName.takeIf { it.isNotBlank() }?.let { point.put("name", it) }
         }
         points.put(point)
@@ -128,4 +128,5 @@ fun buildRouteStartRequest(result: RouteAStar.RouteResult, startName: String, en
         .put("safetyScore", result.averageSafetyScore.coerceIn(0.0, 1.0))
         .put("points", points)
         .put("segments", segments)
+        .apply { result.safetyAgeBand?.let { put("safetyAgeBand", it.name) } }
 }

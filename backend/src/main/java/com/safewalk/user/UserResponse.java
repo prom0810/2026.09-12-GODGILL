@@ -1,6 +1,7 @@
 package com.safewalk.user;
 
 import java.time.OffsetDateTime;
+import java.time.LocalDate;
 
 /** 내 정보 응답. 비밀번호(해시 포함)는 절대 포함하지 않는다. */
 public record UserResponse(
@@ -10,6 +11,7 @@ public record UserResponse(
         String phone,
         String userType,
         OffsetDateTime createdAt,
+        LocalDate birthDate,
         boolean admin
 ) {
 
@@ -22,6 +24,7 @@ public record UserResponse(
                 user.getPhone(),
                 user.getUserType().getTypeName(),
                 user.getCreatedAt(),
+                user.getBirthDate(),
                 user.isAdmin()
         );
     }

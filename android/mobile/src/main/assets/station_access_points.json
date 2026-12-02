@@ -1,0 +1,33 @@
+{
+  "checkedAt": "2026-12-01",
+  "source": "Kakao Local keyword search: 천안역, 천안역 1호선 1번출구, 천안역 1호선 2번출구",
+  "distanceScope": "Outdoor walking distance from the selected exit; station interior paths are not included.",
+  "stations": [
+    {
+      "id": "cheonan-station",
+      "names": ["천안역", "천안역 1호선", "천안역 경부선", "천안역 장항선"],
+      "latitude": 36.80907913057255,
+      "longitude": 127.14677293470254,
+      "matchRadiusMeters": 250,
+      "maxConnectionMeters": 60,
+      "entrances": [
+        {
+          "id": "station:cheonan:exit-1",
+          "name": "천안역 1번 출구",
+          "latitude": 36.80921007036735,
+          "longitude": 127.14727635800148,
+          "roadNodeId": "3406579374",
+          "sourcePlaceId": "17492493"
+        },
+        {
+          "id": "station:cheonan:exit-2",
+          "name": "천안역 2번 출구",
+          "latitude": 36.80864435945634,
+          "longitude": 127.14566154550293,
+          "roadNodeId": "13092559070",
+          "sourcePlaceId": "17495487"
+        }
+      ]
+    }
+  ]
+}

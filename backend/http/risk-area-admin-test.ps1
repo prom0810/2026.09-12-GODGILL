@@ -2,7 +2,7 @@
 # 관리자 위험구역 API 자동 테스트 (PowerShell)
 #   위험구역 등록·수정·해결 처리, 제보를 위험구역으로 등록(승인)·반려
 #
-# 준비: DB에 관리자 계정이 있어야 관리자 기능까지 확인한다 (db/v3/13_users_admin_20261123.sql 적용 후).
+# 준비: DB에 관리자 계정이 있어야 관리자 기능까지 확인한다 (db/v3/15_users_admin_20261123.sql 적용 후).
 #   UPDATE users SET is_admin = TRUE WHERE email = '관리자이메일';
 #
 # 실행 방법 (백엔드를 먼저 실행해 둔 상태에서, backend 폴더 기준):

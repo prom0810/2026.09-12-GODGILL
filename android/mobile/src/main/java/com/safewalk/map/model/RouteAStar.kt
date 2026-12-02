@@ -30,7 +30,11 @@ object RouteAStar {
         val segments: List<RouteSegment>,
         val totalDistanceMeters: Double,
         val averageSafetyScore: Double,
-    )
+        val safetyAgeBand: RouteAgeBand? = null,
+        val startAccess: RouteStartAccess? = null,
+    ) {
+        val environmentExposureCost: Double get() = totalDistanceMeters * (1 - averageSafetyScore)
+    }
 
     fun findRoute(graph: RouteGraph, startId: String, endId: String, safetyWeight: Double): RouteResult? {
         if (startId == endId) return null
@@ -92,14 +96,16 @@ object RouteAStar {
                 riskPenalty = edge?.riskPenalty ?: 0.0,
                 facilities = edge?.facilities.orEmpty(),
             )
-            totalDistance += RouteSafetyScorer.haversineMeters(from.lat, from.lon, to.lat, to.lon)
-            safetySum += safety
+            val distance = edge?.distanceMeters
+                ?: RouteSafetyScorer.haversineMeters(from.lat, from.lon, to.lat, to.lon)
+            totalDistance += distance
+            safetySum += safety * distance
         }
 
         return RouteResult(
             segments = segments,
             totalDistanceMeters = totalDistance,
-            averageSafetyScore = if (segments.isEmpty()) 0.0 else safetySum / segments.size,
+            averageSafetyScore = if (totalDistance == 0.0) 0.0 else safetySum / totalDistance,
         )
     }
 

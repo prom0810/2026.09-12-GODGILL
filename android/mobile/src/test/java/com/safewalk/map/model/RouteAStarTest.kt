@@ -5,6 +5,19 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RouteAStarTest {
+    @Test
+    fun scoreIsWeightedByWalkingDistanceRatherThanNumberOfRoadNodes() {
+        val graph = RouteGraph(
+            nodes = listOf("start", "middle", "end").associateWith { RouteNode(it, 0.0, 0.0) },
+            adjacency = mapOf(
+                "start" to listOf(RouteEdge("middle", distanceMeters = 90.0, safetyScore = .2)),
+                "middle" to listOf(RouteEdge("end", distanceMeters = 10.0, safetyScore = 1.0)),
+            ),
+        )
+        val result = RouteAStar.findRoute(graph, "start", "end", 0.55)!!
+        assertEquals(100.0, result.totalDistanceMeters, 1e-9)
+        assertEquals(.28, result.averageSafetyScore, 1e-9)
+    }
 
     @Test
     fun shortestRouteIsSelectedWhenSafetyWeightIsZero() {
