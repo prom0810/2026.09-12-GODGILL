@@ -90,6 +90,35 @@ class RiskReportServiceTest {
                 .isInstanceOf(RiskReportNotFoundException.class);
     }
 
+    @Test
+    void myReportsIncludeRejectedAndAnonymousReports() {
+        User me = user(7L, "홍길동");
+        RiskReport rejected = new RiskReport(me, RiskType.OTHER, 37.5, 127.0, null, "반려된 내 제보", false);
+        ReflectionTestUtils.setField(rejected, "reportId", 41L);
+        ReflectionTestUtils.setField(rejected, "status", ReportStatus.REJECTED);
+        RiskReport anonymous = new RiskReport(me, RiskType.DARK_ROAD, 37.5, 127.0, null, "익명 내 제보", true);
+        ReflectionTestUtils.setField(anonymous, "reportId", 42L);
+
+        when(reportRepository.findByUser_UserIdOrderByCreatedAtDescReportIdDesc(7L, PageRequest.of(0, 20)))
+                .thenReturn(new SliceImpl<>(List.of(anonymous, rejected), PageRequest.of(0, 20), true));
+        when(imageRepository.findByReport_ReportIdOrderByImageIdAsc(any())).thenReturn(List.of());
+        when(imageService.toResponses(any())).thenReturn(List.of());
+
+        RiskReportPageResponse response = service.getMyReports(7L, 0, 20);
+
+        assertThat(response.items()).extracting(RiskReportResponse::reportId).containsExactly(42L, 41L);
+        assertThat(response.items()).allMatch(RiskReportResponse::mine);
+        assertThat(response.items().get(1).status()).isEqualTo("REJECTED");
+        assertThat(response.hasNext()).isTrue();
+        verify(userService).getActiveUser(7L);
+    }
+
+    @Test
+    void myReportsRejectInvalidPaging() {
+        assertThatThrownBy(() -> service.getMyReports(7L, -1, 20)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.getMyReports(7L, 0, 51)).isInstanceOf(IllegalArgumentException.class);
+    }
+
     private User user(Long id, String name) {
         User user = new User(null, name, name + "@example.com", "password", "010-0000-0000");
         ReflectionTestUtils.setField(user, "userId", id);

@@ -39,6 +39,15 @@ class MyActivity : BaseMainTabActivity() {
         findViewById<Button>(R.id.my_guardian_button).setOnClickListener {
             startActivity(Intent(this, GuardianActivity::class.java))
         }
+        findViewById<Button>(R.id.my_risk_area_admin_button).setOnClickListener {
+            // 위험구역 관리는 제보 탭의 "위험구역" 메뉴에 있다. 여기서는 그 메뉴를 열기만 한다
+            startActivity(
+                com.safewalk.report.view.ReportActivity.intent(
+                    this,
+                    com.safewalk.report.view.ReportActivity.Tab.AREAS,
+                ),
+            )
+        }
         findViewById<Button>(R.id.my_logout_button).setOnClickListener {
             lifecycleScope.launch {
                 FcmTokenManager.unregisterCurrent(this@MyActivity)
@@ -76,6 +85,9 @@ class MyActivity : BaseMainTabActivity() {
         findViewById<Button>(R.id.my_birth_date_button).visibility = if (loggedIn) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.my_login_button).visibility = if (loggedIn) View.GONE else View.VISIBLE
         findViewById<Button>(R.id.my_guardian_button).visibility = if (loggedIn) View.VISIBLE else View.GONE
+        // 관리자(DB users.is_admin)에게만 보인다
+        findViewById<Button>(R.id.my_risk_area_admin_button).visibility =
+            if (loggedIn && store.isAdmin()) View.VISIBLE else View.GONE
         findViewById<Button>(R.id.my_logout_button).visibility = if (loggedIn) View.VISIBLE else View.GONE
         findViewById<TextView>(R.id.my_user_title).text = if (loggedIn) store.email() else "비회원 사용자"
         findViewById<TextView>(R.id.my_user_subtitle).text = if (loggedIn) {

@@ -53,6 +53,13 @@ public class User {
     @Column(name = "deleted_at")
     private OffsetDateTime deletedAt;
 
+    /**
+     * 관리자 여부. 회원가입·앱에서는 바꿀 수 없고 DB(Supabase)에서 직접 켠다.
+     * 관리자는 위험구역 등록·수정과 제보 승인·반려를 할 수 있다.
+     */
+    @Column(name = "is_admin", nullable = false)
+    private boolean admin;
+
     /** JPA 전용 기본 생성자 */
     protected User() {
     }
@@ -124,6 +131,10 @@ public class User {
 
     public void setCreatedAt(OffsetDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public boolean isAdmin() {
+        return admin;
     }
 
     public OffsetDateTime getDeletedAt() {

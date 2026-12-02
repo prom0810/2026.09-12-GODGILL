@@ -42,5 +42,6 @@ class AuthApi {
         email = getString("email"),
         userType = getString("userType"),
         accessToken = getString("accessToken"),
+        admin = optBoolean("admin", false),
     )
 }
