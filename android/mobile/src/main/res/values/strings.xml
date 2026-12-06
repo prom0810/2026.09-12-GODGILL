@@ -73,4 +73,13 @@
     <string name="route_station_access_unavailable">천안역 출구와 보행로를 연결하지 못했습니다. 도로 데이터를 확인해 주세요.</string>
     <string name="route_marker_start">출발</string>
     <string name="route_marker_end">도착</string>
+    <string name="map_place_selected">선택한 장소</string>
+    <string name="map_place_close">장소 정보 닫기</string>
+    <string name="map_place_loading">장소 정보를 확인하고 있습니다…</string>
+    <string name="map_place_details_unavailable">등록된 추가 정보가 없습니다. 선택한 위치를 출발지나 도착지로 설정할 수 있습니다.</string>
+    <string name="map_place_details_failed">추가 정보를 불러오지 못했습니다. 선택한 위치를 출발지나 도착지로 설정할 수 있습니다.</string>
+    <string name="map_place_coordinates">위도 %1$.5f · 경도 %2$.5f</string>
+    <string name="map_place_phone">전화 %1$s</string>
+    <string name="map_place_set_start">출발지로 설정</string>
+    <string name="map_place_set_end">도착지로 설정</string>
 </resources>

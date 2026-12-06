@@ -13,6 +13,7 @@ interface MapRepository {
     fun loadCctvSites(): List<CctvSite>
     fun loadSecurityLightSites(): List<SecurityLightSite>
     fun searchPlaces(query: String): List<Place>
+    fun findMapPlace(place: Place): Place?
     fun calculateRoutes(graph: RouteGraph, start: Place, end: Place): RoutePlan
     fun buildRouteGraph(
         cctvSites: List<CctvSite>,
@@ -65,6 +66,8 @@ class DefaultMapRepository(
     override fun searchPlaces(query: String): List<Place> = requireNotNull(placeSearch) {
         "Kakao REST API key is missing"
     }.search(query)
+
+    override fun findMapPlace(place: Place): Place? = placeSearch?.findMapPlace(place)
 
     override fun calculateRoutes(graph: RouteGraph, start: Place, end: Place): RoutePlan =
         routePlanner.calculate(graph, start, end)
