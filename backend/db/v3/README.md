@@ -74,6 +74,8 @@ API·앱 흐름과 현재 계산식은 [경로 연령 가중치 설명](route-ag
 | `tests/common_route_weights.sql` | 현재 연령별 초기 가중치·공통 예산 검사. 초기값 상태의 테스트 DB에서 실행, 마지막에 ROLLBACK |
 | `route-age-weights.md` | 경로 가중치 계산식, API·앱 흐름, 정책의 근거와 한계 |
 | `route-weight-evaluation.md` | 공통 정책·과거 정책·향후 연령 보정 정책 비교 계획 |
+| `15_users_admin_20261123.sql` | 관리자 지정: `users.is_admin` 추가 (2026-11-23, **Supabase 적용 필요 · 백엔드보다 먼저**, 여러 번 실행 안전). 관리자는 이 DB에서 `UPDATE users SET is_admin = TRUE WHERE email = '...'`로 지정 |
+| `16_risk_report_reject_reason_20261130.sql` | 제보 반려 사유: `risk_report.reject_reason` 추가 (2026-11-30, **Supabase 적용 필요 · 백엔드보다 먼저**, 여러 번 실행 안전). 사유는 반려된 제보에만 (CHECK) |
 | `build/` | `02`를 `01`에서 생성하는 도구. 현재 `02`는 과거 v1 전환용이므로 자동 재생성하지 않음 |
 
 ## 기존 v3 DB 적용 순서
@@ -143,3 +145,20 @@ python3 build/build_migration.py .
 - 인증번호 자체는 DB에 저장하지 않는다 (서버 메모리, 3분 유효).
 - 보호자가 앱에서 스스로 연결을 끊으면(`leave`) `sms_verified_at`도 NULL로 돌아간다.
 - **Supabase 적용:** SQL Editor에서 `12_guardian_sms_verification_20261117.sql` 실행 → 새 백엔드 시작 (이 컬럼이 없으면 `ddl-auto=validate`에서 시작 실패). `01`에도 반영.
+
+## 2026-11-23 변경 (관리자 지정)
+
+- `users.is_admin` 추가 (BOOLEAN, 기본 FALSE). 관리자는 위험구역 등록·수정·해결 처리와 제보 승인(위험구역으로 등록)·반려를 할 수 있다.
+- 회원가입·앱에서는 바꿀 수 없다. 관리자 지정·해제는 Supabase에서 직접:
+  `UPDATE users SET is_admin = TRUE WHERE email = '관리자이메일';`
+- 앱은 로그인할 때 받은 값으로 관리 버튼을 보여 주므로, 지정한 뒤에는 앱에서 다시 로그인해야 한다.
+- **Supabase 적용:** SQL Editor에서 `15_users_admin_20261123.sql` 실행 → 새 백엔드 시작 (`ddl-auto=validate`). `01`에도 반영.
+- 파일 번호: main의 경로 가중치 파일(09~14)과 겹치지 않게 15를 사용 (처음 작성 때는 13이었음).
+
+
+## 2026-11-30 변경 (제보 반려 사유)
+
+- `risk_report.reject_reason` 추가 (VARCHAR(200), NULL 허용). 관리자가 반려할 때 고르거나 입력한 사유이고, 선택 사항이다.
+- 반려된 제보에만 값을 둔다: `ck_risk_report_reject_reason` (`reject_reason IS NULL OR status = 'REJECTED'`).
+- 작성자는 앱 "내 제보"에서 사유를 본다. 반려된 제보는 다른 사용자에게 보이지 않으므로 사유도 보이지 않는다.
+- **Supabase 적용:** SQL Editor에서 `16_risk_report_reject_reason_20261130.sql` 실행 → 새 백엔드 시작 (`ddl-auto=validate`). `01`에도 반영.

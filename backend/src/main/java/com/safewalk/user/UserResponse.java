@@ -11,7 +11,8 @@ public record UserResponse(
         String phone,
         String userType,
         OffsetDateTime createdAt,
-        LocalDate birthDate
+        LocalDate birthDate,
+        boolean admin
 ) {
 
     /** user.getUserType()이 LAZY 로딩이므로 트랜잭션 안에서 호출해야 한다. */
@@ -23,7 +24,8 @@ public record UserResponse(
                 user.getPhone(),
                 user.getUserType().getTypeName(),
                 user.getCreatedAt(),
-                user.getBirthDate()
+                user.getBirthDate(),
+                user.isAdmin()
         );
     }
 }

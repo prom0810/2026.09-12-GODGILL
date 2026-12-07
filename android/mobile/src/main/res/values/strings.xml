@@ -18,6 +18,7 @@
     <string name="layer_facilities">안전시설</string>
     <string name="layer_cctv">CCTV</string>
     <string name="layer_security_lights">보안등</string>
+    <string name="layer_risk_zones">위험구역</string>
     <string name="cctv_details">%1$s\n설치 목적: %2$s · 카메라 %3$d대</string>
     <string name="cctv_load_failed">천안 CCTV 데이터를 불러오지 못했습니다.</string>
     <string name="security_light_details">%1$s\n%2$s · 보안등 %3$d개</string>

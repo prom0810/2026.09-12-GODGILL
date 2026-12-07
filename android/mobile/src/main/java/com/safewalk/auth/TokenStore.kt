@@ -17,6 +17,7 @@ class TokenStore(context: Context) {
             .putLong(KEY_USER_ID, result.userId)
             .putString(KEY_EMAIL, result.email)
             .putString(KEY_USER_TYPE, result.userType)
+            .putBoolean(KEY_ADMIN, result.admin)
             .apply()
     }
 
@@ -31,6 +32,9 @@ class TokenStore(context: Context) {
 
     fun userType(): String? = prefs.getString(KEY_USER_TYPE, null)
 
+    /** 관리자 여부. 로그인할 때 받은 값이라, DB에서 바꾸면 다시 로그인해야 반영된다 */
+    fun isAdmin(): Boolean = prefs.getBoolean(KEY_ADMIN, false)
+
     fun clear() {
         prefs.edit().clear().apply()
     }
@@ -40,5 +44,6 @@ class TokenStore(context: Context) {
         private const val KEY_USER_ID = "user_id"
         private const val KEY_EMAIL = "email"
         private const val KEY_USER_TYPE = "user_type"
+        private const val KEY_ADMIN = "is_admin"
     }
 }

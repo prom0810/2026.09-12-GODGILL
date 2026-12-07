@@ -86,6 +86,8 @@ import com.safewalk.map.model.Facility
 import com.safewalk.map.model.FacilityType
 import com.safewalk.map.model.HistoryKind
 import com.safewalk.map.model.Place
+import com.safewalk.map.model.RiskZone
+import com.safewalk.map.model.RouteSafetyScorer
 import com.safewalk.map.model.SearchHistoryItem
 import com.safewalk.map.model.SecurityLightSite
 import com.safewalk.map.model.SafeRouteSearch
@@ -120,6 +122,8 @@ class MapActivity : ComponentActivity() {
     private lateinit var facilityOverlay: FrameLayout
     private lateinit var cctvOverlay: CctvOverlayView
     private lateinit var securityLightOverlay: SecurityLightOverlayView
+    private lateinit var riskZoneOverlay: RiskZoneOverlayView
+    private lateinit var riskZonesToggle: CheckBox
     private lateinit var facilitiesToggle: CheckBox
     private lateinit var cctvToggle: CheckBox
     private lateinit var securityLightsToggle: CheckBox
@@ -287,6 +291,8 @@ class MapActivity : ComponentActivity() {
         cctvToggle = findViewById(R.id.toggle_cctv)
         securityLightsToggle = findViewById(R.id.toggle_security_lights)
         safeMapToggle = findViewById(R.id.toggle_safemap)
+        riskZoneOverlay = findViewById(R.id.risk_zone_overlay)
+        riskZonesToggle = findViewById(R.id.toggle_risk_zones)
         routeOverlay = findViewById(R.id.route_overlay)
         startQuery = findViewById(R.id.route_start_query)
         startSetButton = findViewById(R.id.route_start_button)
@@ -441,6 +447,13 @@ class MapActivity : ComponentActivity() {
             viewModel.setSecurityLightsEnabled(checked)
             securityLightOverlay.visibility = if (checked) View.VISIBLE else View.INVISIBLE
         }
+        riskZonesToggle.setOnCheckedChangeListener { _, checked ->
+            if (checked) {
+                kakaoMap?.let(::showRiskZones)
+            } else {
+                riskZoneOverlay.visibility = View.INVISIBLE
+            }
+        }
         safeMapToggle.setOnCheckedChangeListener { _, checked ->
             viewModel.setSafeMapEnabled(checked)
             if (!checked) safeMapOverlay.visibility = View.GONE
@@ -563,6 +576,7 @@ class MapActivity : ComponentActivity() {
             facilityOverlay.visibility = View.INVISIBLE
             cctvOverlay.visibility = View.INVISIBLE
             securityLightOverlay.visibility = View.INVISIBLE
+            riskZoneOverlay.visibility = View.INVISIBLE
             routeOverlay.visibility = View.INVISIBLE
         }
         map.setOnCameraMoveEndListener { movedMap, _, _ ->
@@ -700,6 +714,11 @@ class MapActivity : ComponentActivity() {
         } else {
             securityLightOverlay.visibility = View.INVISIBLE
         }
+        if (riskZonesToggle.isChecked) {
+            showRiskZones(map)
+        } else {
+            riskZoneOverlay.visibility = View.INVISIBLE
+        }
         redrawRouteOverlay(map, state.route)
         routeOverlay.visibility = View.VISIBLE
         positionSafeMapImage(map)
@@ -724,6 +743,34 @@ class MapActivity : ComponentActivity() {
             )) {
             safeMapOverlay.imageMatrix = matrix
         }
+    }
+
+    /**
+     * 위험구역을 반투명 원으로 그린다. 경로 점수·안내 중 알림과 같은 목록([RouteSafetyScorer.riskZones])을 쓴다
+     * (앱 시작 시 서버에서 받아 6시간마다 갱신, 못 받으면 목업). 화면 밖 구역은 건너뛴다.
+     */
+    private fun showRiskZones(map: KakaoMap) {
+        val width = riskZoneOverlay.width
+        val height = riskZoneOverlay.height
+        if (width <= 0 || height <= 0) return
+        val circles = RouteSafetyScorer.riskZones.mapNotNull { zone -> riskZoneCircle(map, zone) }
+            .filter { c ->
+                c.x + c.radiusPx >= 0 && c.x - c.radiusPx <= width &&
+                    c.y + c.radiusPx >= 0 && c.y - c.radiusPx <= height
+            }
+        riskZoneOverlay.setCircles(circles)
+        riskZoneOverlay.visibility = View.VISIBLE
+    }
+
+    /** 구역 중심과, 중심에서 반경만큼 동쪽 지점을 화면 좌표로 바꿔 원의 반경(px)을 구한다 */
+    private fun riskZoneCircle(map: KakaoMap, zone: RiskZone): RiskZoneScreenCircle? {
+        val center = map.toScreenPoint(LatLng.from(zone.lat, zone.lng)) ?: return null
+        val metersPerLngDegree = 111_320.0 * kotlin.math.cos(Math.toRadians(zone.lat))
+        val edge = map.toScreenPoint(LatLng.from(zone.lat, zone.lng + zone.radiusM / metersPerLngDegree))
+            ?: return null
+        val radiusPx = kotlin.math.hypot((edge.x - center.x).toFloat(), (edge.y - center.y).toFloat())
+        if (radiusPx < 1f) return null
+        return RiskZoneScreenCircle(center.x.toFloat(), center.y.toFloat(), radiusPx, zone)
     }
 
     private fun handleEffect(effect: MapEffect) {

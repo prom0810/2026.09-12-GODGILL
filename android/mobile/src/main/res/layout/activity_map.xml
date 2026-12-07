@@ -12,6 +12,13 @@
         android:importantForAccessibility="no"
         android:scaleType="matrix"
         android:visibility="invisible" />
+    <!-- 위험구역: 반투명 빨간 원. 마커·경로보다 아래에 그린다. 터치는 받지 않음 -->
+    <com.safewalk.map.view.RiskZoneOverlayView
+        android:id="@+id/risk_zone_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:visibility="invisible" />
     <FrameLayout
         android:id="@+id/facility_overlay"
         android:layout_width="match_parent"
@@ -373,6 +380,22 @@
                         android:paddingStart="14dp"
                         android:paddingEnd="14dp"
                         android:text="@string/layer_security_lights"
+                        android:textColor="@color/map_filter_text"
+                        android:textSize="12sp" />
+                    <!-- 위험구역 레이어는 기본으로 켠다 (경로가 왜 돌아가는지, 진입 알림이 어디인지 보이게) -->
+                    <CheckBox
+                        android:id="@+id/toggle_risk_zones"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="8dp"
+                        android:background="@drawable/map_filter_background"
+                        android:button="@null"
+                        android:checked="true"
+                        android:gravity="center"
+                        android:minWidth="80dp"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="14dp"
+                        android:text="@string/layer_risk_zones"
                         android:textColor="@color/map_filter_text"
                         android:textSize="12sp" />
                     <CheckBox

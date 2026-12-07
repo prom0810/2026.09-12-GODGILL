@@ -81,6 +81,11 @@
                 android:text="보호자 연결 관리"
                 android:visibility="gone" />
             <Button
+                android:id="@+id/my_risk_area_admin_button"
+                style="@style/MyMenuRow"
+                android:text="위험구역 관리 (관리자)"
+                android:visibility="gone" />
+            <Button
                 android:id="@+id/my_birth_date_button"
                 style="@style/MyMenuRow"
                 android:text="@string/my_birth_date_button"
