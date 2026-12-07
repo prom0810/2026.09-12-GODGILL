@@ -45,6 +45,12 @@ data class RouteUiState(
         get() = if (displayedIsSafe) safeResult else shortestResult
 }
 
+data class PlaceSelectionUiState(
+    val place: Place,
+    val isLoading: Boolean = false,
+    val message: UiText? = null,
+)
+
 data class MapUiState(
     val isMapReady: Boolean = false,
     val facilitiesEnabled: Boolean = false,
@@ -58,6 +64,7 @@ data class MapUiState(
     val isSearching: Boolean = false,
     val route: RouteUiState = RouteUiState(),
     val history: List<SearchHistoryItem> = emptyList(),
+    val selectedPlace: PlaceSelectionUiState? = null,
 )
 
 data class UiText(
@@ -66,7 +73,7 @@ data class UiText(
 )
 
 sealed interface MapEffect {
-    data class SafeMapImageReady(val bitmap: Bitmap) : MapEffect
+    data class SafeMapImageReady(val bitmap: Bitmap, val bounds: WmsBounds) : MapEffect
     data class MoveCamera(val point: GeoPoint) : MapEffect
     data class ChooseRoutePoint(val isStart: Boolean, val places: List<Place>) : MapEffect
     /** 입력창 텍스트를 채운다. null이면 그 입력창은 그대로 둔다. */

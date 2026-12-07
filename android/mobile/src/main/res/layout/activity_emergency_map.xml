@@ -10,6 +10,11 @@
         android:layout_height="match_parent"
         android:background="#E9EEEB">
 
+        <com.safewalk.map.view.RouteOverlayView
+            android:id="@+id/shared_route_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
         <TextView
             android:id="@+id/emergency_map_loading"
             android:layout_width="match_parent"
@@ -22,6 +27,7 @@
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/shared_map_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
@@ -59,6 +65,18 @@
             android:textColor="#343A37"
             android:textSize="14sp" />
 
+        <TextView
+            android:id="@+id/shared_map_route_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:maxLines="3"
+            android:ellipsize="end"
+            android:text="@string/shared_route_loading"
+            android:textColor="#2E7D32"
+            android:textSize="13sp"
+            android:accessibilityLiveRegion="polite" />
+
         <Button
             android:id="@+id/emergency_resolve_button"
             android:layout_width="match_parent"
@@ -68,6 +86,16 @@
             android:text="상황 종료 처리"
             android:textColor="#FFFFFF" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/shared_map_fit_route"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="18dp"
+        android:backgroundTint="#FFFFFF"
+        android:text="@string/shared_route_fit"
+        android:textColor="#252A28" />
 
     <Button
         android:id="@+id/emergency_map_back"
