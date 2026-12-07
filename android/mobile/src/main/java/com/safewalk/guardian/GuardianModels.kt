@@ -26,6 +26,7 @@ data class Ward(
     val relationshipLabel: String,
     val isPrimary: Boolean,
     val canViewLocation: Boolean,
+    val userId: Long = 0L,
 )
 
 data class GuardianDraft(
@@ -60,4 +61,5 @@ internal fun JSONObject.toWard() = Ward(
     relationshipLabel = optString("relationshipLabel", optString("relationship")),
     isPrimary = optBoolean("isPrimary"),
     canViewLocation = optBoolean("canViewLocation"),
+    userId = optLong("wardUserId"),
 )

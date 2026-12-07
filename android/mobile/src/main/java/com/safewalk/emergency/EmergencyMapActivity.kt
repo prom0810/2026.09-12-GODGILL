@@ -27,7 +27,14 @@ import com.safewalk.BuildConfig
 import com.safewalk.R
 import com.safewalk.common.network.ApiClient
 import com.safewalk.login.LoginActivity
+import com.safewalk.location.SharedJourneyRepository
+import com.safewalk.location.SharedRoute
+import com.safewalk.location.SharedRouteMapOverlay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -42,7 +49,13 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
     private var detailLoadGeneration = 0
     private var viewerRole: String? = null
     private var ended = false
+    private var locationAccessAllowed = false
     private val repository by lazy { EmergencyRepository(this) }
+    private val journeyRepository by lazy { SharedJourneyRepository(this) }
+    private var routeRefresh: Job? = null
+    private var pendingRoute: SharedRoute? = null
+    private var routeLoaded = false
+    private var sharedRouteOverlay: SharedRouteMapOverlay? = null
     private lateinit var title: TextView
     private lateinit var subtitle: TextView
     private lateinit var status: TextView
@@ -71,6 +84,7 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
             if (viewerRole == "SELF") chooseOwnEndStatus() else confirmGuardianResolve()
         }
         findViewById<Button>(R.id.emergency_map_back).setOnClickListener { finish() }
+        findViewById<Button>(R.id.shared_map_fit_route).setOnClickListener { sharedRouteOverlay?.fit(pendingLocation) }
         startMap()
     }
 
@@ -82,6 +96,8 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
 
     override fun onStop() {
         detailLoadGeneration++
+        locationAccessAllowed = false
+        routeRefresh?.cancel()
         sseClient?.stop()
         sseClient = null
         super.onStop()
@@ -120,6 +136,7 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
                     detail to latest
                 }
                 if (generation != detailLoadGeneration) return@launch
+                locationAccessAllowed = detail.canViewLocation
                 viewerRole = detail.viewer
                 if (detail.viewer == "SELF") {
                     title.text = "내 SOS 위치 공유"
@@ -133,20 +150,26 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
                 if (!ended && detail.status == "OCCURRED") {
                     resolveButton.isEnabled = true
                     if (!detail.canViewLocation) {
+                        clearSharedMap()
                         status.text = "위치 공유 동의가 없어 위치를 표시할 수 없습니다."
                     } else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        sseClient?.stop()
                         sseClient = EmergencySseClient(this@EmergencyMapActivity, emergencyId, this@EmergencyMapActivity)
                             .also { it.start() }
+                        startRouteRefresh()
                     }
                 }
                 if (detail.status != "OCCURRED") renderEnded(detail.status)
-                if (pendingLocation == null) (latest ?: detail.initialLocation)?.let(::renderLocation)
+                if (detail.canViewLocation && pendingLocation == null) (latest ?: detail.initialLocation)?.let(::renderLocation)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: ApiClient.ApiException) {
                 if (generation != detailLoadGeneration) return@launch
                 if (error.statusCode == 401) openLogin() else {
                     resolveButton.isEnabled = false
                     status.text = error.message
                     sseClient?.stop()
+                    if (error.statusCode in setOf(403, 404)) clearSharedMap()
                 }
             } catch (error: Exception) {
                 if (generation != detailLoadGeneration) return@launch
@@ -154,6 +177,55 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
                 status.text = error.message ?: "SOS 정보를 불러오지 못했습니다."
             }
         }
+    }
+
+    private fun startRouteRefresh() {
+        routeRefresh?.cancel()
+        routeRefresh = lifecycleScope.launch {
+            while (isActive && !ended) {
+                try {
+                    renderSharedRoute(withContext(Dispatchers.IO) { journeyRepository.emergencyRoute(emergencyId) })
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (error is ApiClient.ApiException && error.statusCode in setOf(401, 403, 404)) {
+                        sseClient?.stop()
+                        clearSharedMap()
+                        if (error.statusCode == 401) openLogin()
+                        else status.setText(R.string.shared_location_denied)
+                        break
+                    }
+                    findViewById<TextView>(R.id.shared_map_route_status).setText(R.string.shared_route_failed)
+                }
+                delay(10_000L)
+            }
+        }
+    }
+
+    private fun renderSharedRoute(route: SharedRoute?) {
+        pendingRoute = route
+        routeLoaded = true
+        findViewById<TextView>(R.id.shared_map_route_status).text = route?.let {
+            getString(R.string.shared_route_summary,
+                it.points.first().name.ifBlank { getString(R.string.map_route_start) },
+                it.points.last().name.ifBlank { getString(R.string.map_route_end) })
+        } ?: getString(R.string.shared_route_none)
+        if (sharedRouteOverlay?.render(route) == true && route != null) {
+            sharedRouteOverlay?.fit(pendingLocation)
+            cameraCentered = true
+        }
+    }
+
+    private fun clearSharedMap() {
+        routeRefresh?.cancel()
+        locationAccessAllowed = false
+        routeLoaded = false
+        pendingRoute = null
+        pendingLocation = null
+        marker?.remove()
+        marker = null
+        sharedRouteOverlay?.render(null)
+        findViewById<TextView>(R.id.shared_map_route_status).text = ""
     }
 
     private fun startMap() {
@@ -178,8 +250,12 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
         }, object : KakaoMapReadyCallback() {
             override fun onMapReady(kakaoMap: KakaoMap) {
                 runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
                     this@EmergencyMapActivity.kakaoMap = kakaoMap
+                    sharedRouteOverlay = SharedRouteMapOverlay(kakaoMap, findViewById(R.id.shared_route_overlay),
+                        findViewById(R.id.shared_map_header))
                     loading.visibility = View.GONE
+                    if (routeLoaded) renderSharedRoute(pendingRoute)
                     pendingLocation?.let(::renderLocation)
                 }
             }
@@ -267,6 +343,11 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
 
     private fun renderEnded(endedStatus: String) {
         ended = true
+        routeRefresh?.cancel()
+        routeLoaded = false
+        pendingRoute = null
+        sharedRouteOverlay?.render(null)
+        findViewById<TextView>(R.id.shared_map_route_status).text = ""
         resolveButton.isEnabled = false
         resolveButton.text = "종료된 SOS"
         status.text = "SOS가 종료되었습니다. (${statusLabel(endedStatus)})"
@@ -280,7 +361,9 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
         if (!ended) status.text = "실시간 위치 연결됨 · 새 위치를 기다리는 중…"
     }
 
-    override fun onLocation(location: EmergencyLocation) = runOnUiThread { renderLocation(location) }
+    override fun onLocation(location: EmergencyLocation) = runOnUiThread {
+        if (locationAccessAllowed && !ended) renderLocation(location)
+    }
 
     override fun onLocationStale(lastRecordedAt: String) = runOnUiThread {
         if (!ended) status.text = "위치 수신이 지연되고 있습니다. 마지막 위치${formatRecordedAt(lastRecordedAt)}"
@@ -330,6 +413,7 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
 
     override fun onDestroy() {
         marker = null
+        sharedRouteOverlay = null
         kakaoMap = null
         mapView?.finish()
         mapView = null

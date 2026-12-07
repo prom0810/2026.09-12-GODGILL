@@ -216,9 +216,10 @@ class MapActivity : ComponentActivity() {
     private val gpsStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                GpsSharingService.STATE_STARTED -> myLocationStatus.text = "위치 공유 중"
-                GpsSharingService.STATE_SENT -> myLocationStatus.text = "최신 위치 전송됨"
-                GpsSharingService.STATE_RETRY -> myLocationStatus.text = "전송 실패 · 재시도 대기"
+                GpsSharingService.STATE_STARTING,
+                GpsSharingService.STATE_STARTED,
+                GpsSharingService.STATE_SENT,
+                GpsSharingService.STATE_RETRY -> myLocationStatus.text = GpsSharingService.statusText(this@MapActivity)
                 GpsSharingService.STATE_STOPPED -> {
                     myLocationStatus.text = intent.getStringExtra(GpsSharingService.EXTRA_MESSAGE) ?: "위치 공유 종료"
                 }
@@ -1370,7 +1371,7 @@ class MapActivity : ComponentActivity() {
             map.moveCamera(CameraUpdateFactory.newCenterPosition(position, 17))
             myLocationCentered = true
         }
-        myLocationStatus.text = if (GpsSharingService.isSharing(this)) "위치 공유 중" else "내 위치 표시 중"
+        myLocationStatus.text = if (GpsSharingService.isSharing(this)) GpsSharingService.statusText(this) else "내 위치 표시 중"
     }
 
     private fun createMyLocationStyle(resource: Int): LabelStyles {
@@ -1426,6 +1427,7 @@ class MapActivity : ComponentActivity() {
         )
         ContextCompat.registerReceiver(this, gpsStateReceiver, IntentFilter().apply {
             addAction(GpsSharingService.STATE_STARTED)
+            addAction(GpsSharingService.STATE_STARTING)
             addAction(GpsSharingService.STATE_SENT)
             addAction(GpsSharingService.STATE_RETRY)
             addAction(GpsSharingService.STATE_STOPPED)

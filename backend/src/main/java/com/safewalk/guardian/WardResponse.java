@@ -18,7 +18,8 @@ public record WardResponse(
         String relationshipLabel,
         @JsonProperty("isPrimary") boolean isPrimary,
         boolean canViewLocation,
-        OffsetDateTime connectedAt
+        OffsetDateTime connectedAt,
+        Long wardUserId
 ) {
 
     public static WardResponse from(Guardian guardian) {
@@ -30,7 +31,8 @@ public record WardResponse(
                 guardian.getRelationship().getLabel(),
                 guardian.isPrimary(),
                 guardian.isCanViewLocation(),
-                guardian.getConnectedAt()
+                guardian.getConnectedAt(),
+                guardian.getUser().getUserId()
         );
     }
 }
