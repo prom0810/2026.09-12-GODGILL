@@ -86,6 +86,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var cctvJob: Job? = null
     private var securityLightJob: Job? = null
     private var searchJob: Job? = null
+    private var placeDetailsJob: Job? = null
     private var routeJob: Job? = null
     private var guidanceJob: Job? = null
     private var routeFacilityWarmupJob: Job? = null
@@ -176,6 +177,40 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         emitEffect(MapEffect.MoveCamera(place.toGeoPoint()))
     }
 
+    fun selectMapPlace(place: Place, canLookupDetails: Boolean = true) {
+        placeDetailsJob?.cancel()
+        val lookup = canLookupDetails && repository.canSearchPlaces
+        _uiState.update { it.copy(selectedPlace = PlaceSelectionUiState(
+            place, isLoading = lookup,
+            message = if (lookup) null else UiText(R.string.map_place_details_unavailable),
+        )) }
+        if (!lookup) return
+        placeDetailsJob = viewModelScope.launch {
+            runCatchingIo { repository.findMapPlace(place) }
+                .onSuccess { details ->
+                    _uiState.update { it.copy(selectedPlace = PlaceSelectionUiState(
+                        // 출발·도착에는 사용자가 지도에서 선택한 좌표를 유지한다.
+                        place = place.copy(
+                            address = details?.address.orEmpty(),
+                            category = details?.category.orEmpty(),
+                            phone = details?.phone.orEmpty(),
+                        ),
+                        message = if (details == null) UiText(R.string.map_place_details_unavailable) else null,
+                    )) }
+                }
+                .onFailure {
+                    _uiState.update { it.copy(selectedPlace = PlaceSelectionUiState(
+                        place, message = UiText(R.string.map_place_details_failed),
+                    )) }
+                }
+        }
+    }
+
+    fun dismissMapPlace() {
+        placeDetailsJob?.cancel()
+        _uiState.update { it.copy(selectedPlace = null) }
+    }
+
     fun searchRoutePoint(query: String, isStart: Boolean) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
@@ -212,6 +247,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             })
         }
         saveHistory(SearchHistoryItem.place(place))
+        emitEffect(MapEffect.FillRouteQueries(
+            startName = place.name.takeIf { isStart },
+            endName = place.name.takeIf { !isStart },
+        ))
         showMessage(if (isStart) R.string.route_start_set else R.string.route_end_set, place.name)
         emitEffect(MapEffect.MoveCamera(point))
     }
@@ -593,7 +632,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         safeMapJob?.cancel()
         safeMapJob = viewModelScope.launch {
             runCatchingIo { repository.loadSafeMap(viewport) }
-                .onSuccess { emitEffect(MapEffect.SafeMapImageReady(it)) }
+                .onSuccess { emitEffect(MapEffect.SafeMapImageReady(it, viewport.bounds)) }
                 .onFailure { showMessage(R.string.safemap_load_failed) }
         }
     }

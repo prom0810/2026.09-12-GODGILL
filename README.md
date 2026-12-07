@@ -6,6 +6,8 @@
 
 Redis는 Docker Compose 없이 독립 프로세스로 실행한다. Redis가 설치된 환경에서 저장소 루트 기준 `redis-server backend/redis-local.conf`를 실행한다. Windows에서는 WSL Ubuntu에 Redis를 설치한 후 `redis-server /mnt/c/2026.09-12-GODGILL/backend/redis-local.conf`로 실행할 수 있다. 서버 연결 설정은 `REDIS_HOST`(기본 `localhost`), `REDIS_PORT`(기본 `6379`), `REDIS_PASSWORD`(기본 빈 값)이다. Android의 `BACKEND_BASE_URL`은 휴대폰에서 접속할 수 있는 백엔드 주소여야 한다. `android/local.properties`는 각 개발자의 로컬 설정으로 유지한다.
 
+Windows에서 WSL Ubuntu의 Redis 서비스를 설치·활성화해 둔 경우, `powershell -File backend/start-local.ps1 -JavaHome "C:\Program Files\Java\jdk-17"`로 시작하면 Windows의 `127.0.0.1:6379`에 Redis PING이 성공하는지 확인한 뒤 백엔드를 실행한다. 백엔드가 실행되는 동안 WSL 유지 프로세스도 실행해서 Redis가 중간에 내려가지 않게 한다. 다른 배포판은 `-RedisDistro`로 지정한다. IDE에서 백엔드를 직접 실행한다면 `wsl -d Ubuntu -- sleep infinity`를 별도 터미널에서 계속 실행해 두고 다른 터미널에서 `wsl -d Ubuntu -- redis-cli ping`이 `PONG`을 반환하는지 확인한다. 일반 위치 공유의 `/api/locations/sessions`가 503이고 SOS만 정상이라면 Redis 실행 상태와 연결 설정을 확인한다. 이 스크립트는 암호 없는 기본 로컬 Redis 설정용이다.
+
 JWT를 `Authorization: Bearer <token>` 헤더로 전달한다. 응답은 기존 `{success,data,message}` 형식이며, 204 응답은 본문이 없다.
 
 | API | 용도 |

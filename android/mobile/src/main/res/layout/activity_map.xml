@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:importantForAccessibility="no"
-        android:scaleType="fitXY"
+        android:scaleType="matrix"
         android:visibility="invisible" />
     <!-- 위험구역: 반투명 빨간 원. 마커·경로보다 아래에 그린다. 터치는 받지 않음 -->
     <com.safewalk.map.view.RiskZoneOverlayView
@@ -221,6 +221,94 @@
         android:background="@drawable/map_panel_background"
         android:elevation="10dp"
         android:padding="8dp">
+        <LinearLayout
+            android:id="@+id/map_place_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clickable="true"
+            android:orientation="vertical"
+            android:padding="8dp"
+            android:visibility="gone">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <TextView
+                    android:id="@+id/map_place_name"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="#171A19"
+                    android:textSize="18sp"
+                    android:textStyle="bold" />
+                <ImageButton
+                    android:id="@+id/map_place_close"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/map_place_close"
+                    android:padding="14dp"
+                    android:src="@drawable/ic_map_menu_close" />
+            </LinearLayout>
+            <TextView
+                android:id="@+id/map_place_category"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="4dp"
+                android:maxLines="2"
+                android:ellipsize="end"
+                android:textColor="#5F6663"
+                android:textSize="12sp" />
+            <TextView
+                android:id="@+id/map_place_address"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:maxLines="3"
+                android:ellipsize="end"
+                android:textColor="#252A28"
+                android:textSize="14sp" />
+            <TextView
+                android:id="@+id/map_place_phone"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="#5F6663"
+                android:textSize="13sp" />
+            <TextView
+                android:id="@+id/map_place_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:textColor="#5F6663"
+                android:textSize="12sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <Button
+                    android:id="@+id/map_place_set_start"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:text="@string/map_place_set_start" />
+                <Button
+                    android:id="@+id/map_place_set_end"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#1976D2"
+                    android:minHeight="48dp"
+                    android:text="@string/map_place_set_end"
+                    android:textColor="#FFFFFF" />
+            </LinearLayout>
+        </LinearLayout>
         <Button
             android:id="@+id/options_panel_toggle"
             android:layout_width="match_parent"

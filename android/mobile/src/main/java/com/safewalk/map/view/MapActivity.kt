@@ -13,6 +13,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Point
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
@@ -59,6 +60,8 @@ import com.kakao.vectormap.camera.CameraUpdateFactory
 import com.kakao.vectormap.label.Label
 import com.kakao.vectormap.label.LabelOptions
 import com.kakao.vectormap.label.LabelStyle
+import com.kakao.vectormap.label.LabelStyles
+import com.kakao.vectormap.label.TransformMethod
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -94,6 +97,7 @@ import com.safewalk.map.viewmodel.MapEffect
 import com.safewalk.map.viewmodel.MapUiState
 import com.safewalk.map.viewmodel.MapViewModel
 import com.safewalk.map.viewmodel.MapViewport
+import com.safewalk.map.viewmodel.PlaceSelectionUiState
 import com.safewalk.map.viewmodel.RouteUiState
 import com.safewalk.map.viewmodel.UiText
 import com.safewalk.watch.WatchConnectionManager
@@ -144,12 +148,30 @@ class MapActivity : ComponentActivity() {
     private lateinit var myLocationStatus: TextView
     private var expandedPanel: Int = View.NO_ID
     private val collapsePanelOnBack = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = setExpandedPanel(View.NO_ID)
+        override fun handleOnBackPressed() {
+            if (viewModel.uiState.value.selectedPlace != null) viewModel.dismissMapPlace()
+            else setExpandedPanel(View.NO_ID)
+        }
     }
     private val emergencyRepository by lazy { EmergencyRepository(this) }
     private val emergencySessionStore by lazy { EmergencySessionStore(this) }
     private val locationClient by lazy { LocationServices.getFusedLocationProviderClient(this) }
     private var myLocationMarker: Label? = null
+    private var myLocationDotStyle: LabelStyles? = null
+    private var myLocationHeadingStyle: LabelStyles? = null
+    private var myLocationHasHeading = false
+    private var deviceHeading: Float? = null
+    private val headingTracker by lazy {
+        DeviceHeadingTracker(this, displayRotation = {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }) { heading ->
+            deviceHeading = heading
+            updateMyLocationHeading()
+        }
+    }
+    private var cameraMoving = false
+    private var safeMapImageBounds: WmsBounds? = null
     private var lastMyLocation: Location? = null
     private var myLocationRequested = false
     private var myLocationCentered = false
@@ -198,9 +220,10 @@ class MapActivity : ComponentActivity() {
     private val gpsStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                GpsSharingService.STATE_STARTED -> myLocationStatus.text = "위치 공유 중"
-                GpsSharingService.STATE_SENT -> myLocationStatus.text = "최신 위치 전송됨"
-                GpsSharingService.STATE_RETRY -> myLocationStatus.text = "전송 실패 · 재시도 대기"
+                GpsSharingService.STATE_STARTING,
+                GpsSharingService.STATE_STARTED,
+                GpsSharingService.STATE_SENT,
+                GpsSharingService.STATE_RETRY -> myLocationStatus.text = GpsSharingService.statusText(this@MapActivity)
                 GpsSharingService.STATE_STOPPED -> {
                     myLocationStatus.text = intent.getStringExtra(GpsSharingService.EXTRA_MESSAGE) ?: "위치 공유 종료"
                 }
@@ -325,6 +348,7 @@ class MapActivity : ComponentActivity() {
 
     /** 한 번에 하나만 펼쳐서 검색·옵션·위치 메뉴가 지도를 함께 가리지 않게 한다. */
     private fun setExpandedPanel(panel: Int) {
+        if (panel != View.NO_ID) viewModel.dismissMapPlace()
         expandedPanel = panel
         if (panel != R.id.search_panel_toggle) closeHistoryDropdown()
         listOf(
@@ -336,7 +360,7 @@ class MapActivity : ComponentActivity() {
         }
         // 입력창에 자동 포커스를 주면 최근 기록과 키보드가 화면 진입 때부터 열린다.
         findViewById<View>(R.id.map_container).requestFocus()
-        collapsePanelOnBack.isEnabled = panel != View.NO_ID
+        collapsePanelOnBack.isEnabled = panel != View.NO_ID || viewModel.uiState.value.selectedPlace != null
         renderSearchPanelTitle(viewModel.uiState.value.route)
         findViewById<Button>(R.id.options_panel_toggle).setText(
             if (panel == R.id.options_panel_toggle) R.string.map_options_collapse else R.string.map_options_expand,
@@ -384,6 +408,9 @@ class MapActivity : ComponentActivity() {
     }
 
     private fun configureInteractions() {
+        findViewById<View>(R.id.map_place_close).setOnClickListener { viewModel.dismissMapPlace() }
+        findViewById<View>(R.id.map_place_set_start).setOnClickListener { setSelectedPlaceAsRoutePoint(isStart = true) }
+        findViewById<View>(R.id.map_place_set_end).setOnClickListener { setSelectedPlaceAsRoutePoint(isStart = false) }
         if (android.os.Build.VERSION.SDK_INT >= 24) {
             queryInput.imeHintLocales = LocaleList.forLanguageTags("ko-KR,en-US")
         }
@@ -523,6 +550,7 @@ class MapActivity : ComponentActivity() {
                     this@MapActivity.kakaoMap = kakaoMap
                     lastMyLocation?.let { renderMyLocation(it, center = !myLocationCentered) }
                     configureMapGestures(kakaoMap)
+                    configureMapPlaceClicks(kakaoMap)
                     viewModel.onMapReady()
                     status.visibility = View.GONE
                     safeMapOverlay.post {
@@ -538,18 +566,21 @@ class MapActivity : ComponentActivity() {
     }
 
     private fun configureMapGestures(map: KakaoMap) {
-        map.setGestureEnable(GestureType.Rotate, false)
-        map.setGestureEnable(GestureType.RotateZoom, false)
+        map.setGestureEnable(GestureType.Rotate, true)
+        map.setGestureEnable(GestureType.RotateZoom, true)
         map.setGestureEnable(GestureType.Tilt, false)
         map.setOnCameraMoveStartListener { _, _ ->
+            cameraMoving = true
             viewModel.onCameraMoveStarted()
             safeMapOverlay.visibility = View.GONE
             facilityOverlay.visibility = View.INVISIBLE
             cctvOverlay.visibility = View.INVISIBLE
             securityLightOverlay.visibility = View.INVISIBLE
             riskZoneOverlay.visibility = View.INVISIBLE
+            routeOverlay.visibility = View.INVISIBLE
         }
         map.setOnCameraMoveEndListener { movedMap, _, _ ->
+            cameraMoving = false
             viewportFor(movedMap)?.let(viewModel::onViewportChanged)
             renderMapLayers(viewModel.uiState.value, movedMap)
         }
@@ -559,13 +590,17 @@ class MapActivity : ComponentActivity() {
         val width = safeMapOverlay.width
         val height = safeMapOverlay.height
         if (width <= 0 || height <= 0) return null
-        val topLeft = map.fromScreenPoint(0, 0) ?: return null
-        val bottomRight = map.fromScreenPoint(width, height) ?: return null
+        val corners = listOf(
+            map.fromScreenPoint(0, 0) ?: return null,
+            map.fromScreenPoint(width, 0) ?: return null,
+            map.fromScreenPoint(width, height) ?: return null,
+            map.fromScreenPoint(0, height) ?: return null,
+        )
         val bounds = WmsBounds(
-            west = minOf(topLeft.longitude, bottomRight.longitude),
-            south = minOf(topLeft.latitude, bottomRight.latitude),
-            east = maxOf(topLeft.longitude, bottomRight.longitude),
-            north = maxOf(topLeft.latitude, bottomRight.latitude),
+            west = corners.minOf { it.longitude },
+            south = corners.minOf { it.latitude },
+            east = corners.maxOf { it.longitude },
+            north = corners.maxOf { it.latitude },
         )
         val scale = minOf(1.0, 1024.0 / maxOf(width, height))
         return MapViewport(
@@ -576,6 +611,7 @@ class MapActivity : ComponentActivity() {
     }
 
     private fun renderState(state: MapUiState) {
+        renderSelectedPlace(state.selectedPlace)
         searchButton.isEnabled = !state.isSearching
         renderSearchResults(state.searchResults)
         kakaoMap?.let { renderMapLayers(state, it) }
@@ -603,7 +639,66 @@ class MapActivity : ComponentActivity() {
         }
     }
 
+    private fun configureMapPlaceClicks(map: KakaoMap) {
+        map.setPoiClickable(true)
+        // OnMapClickListener는 지도 POI의 이름도 제공한다.
+        map.setOnMapClickListener { _, position, _, poi ->
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!poi.isPoi) {
+                    viewModel.dismissMapPlace()
+                    return@runOnUiThread
+                }
+                setExpandedPanel(View.NO_ID)
+                currentFocus?.let { focused ->
+                    (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                        .hideSoftInputFromWindow(focused.windowToken, 0)
+                }
+                val name = poi.name.orEmpty().trim()
+                viewModel.selectMapPlace(Place(
+                    name = name.ifBlank { getString(R.string.map_place_selected) },
+                    address = "",
+                    latitude = position.latitude,
+                    longitude = position.longitude,
+                    id = poi.poiId.orEmpty(),
+                ), canLookupDetails = name.isNotBlank())
+            }
+        }
+    }
+
+    private fun setSelectedPlaceAsRoutePoint(isStart: Boolean) {
+        val place = viewModel.uiState.value.selectedPlace?.place ?: return
+        viewModel.selectRoutePoint(place, isStart)
+        setExpandedPanel(R.id.options_panel_toggle)
+    }
+
+    private fun renderSelectedPlace(selection: PlaceSelectionUiState?) {
+        findViewById<View>(R.id.map_place_card).visibility = if (selection == null) View.GONE else View.VISIBLE
+        collapsePanelOnBack.isEnabled = selection != null || expandedPanel != View.NO_ID
+        if (selection == null) return
+        val place = selection.place
+        findViewById<TextView>(R.id.map_place_name).text = place.name
+        findViewById<TextView>(R.id.map_place_category).apply {
+            text = place.category
+            visibility = if (place.category.isBlank()) View.GONE else View.VISIBLE
+        }
+        findViewById<TextView>(R.id.map_place_address).text = place.address.ifBlank {
+            getString(R.string.map_place_coordinates, place.latitude, place.longitude)
+        }
+        findViewById<TextView>(R.id.map_place_phone).apply {
+            text = getString(R.string.map_place_phone, place.phone)
+            visibility = if (place.phone.isBlank()) View.GONE else View.VISIBLE
+        }
+        findViewById<TextView>(R.id.map_place_status).apply {
+            text = if (selection.isLoading) getString(R.string.map_place_loading) else {
+                selection.message?.let { getString(it.resourceId, *it.arguments.toTypedArray()) }.orEmpty()
+            }
+            visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+        }
+    }
+
     private fun renderMapLayers(state: MapUiState, map: KakaoMap) {
+        if (cameraMoving) return
         if (state.facilitiesEnabled) {
             showFacilityMarkers(map, state.facilities)
         } else {
@@ -625,6 +720,29 @@ class MapActivity : ComponentActivity() {
             riskZoneOverlay.visibility = View.INVISIBLE
         }
         redrawRouteOverlay(map, state.route)
+        routeOverlay.visibility = View.VISIBLE
+        positionSafeMapImage(map)
+    }
+
+    private fun positionSafeMapImage(map: KakaoMap) {
+        val bounds = safeMapImageBounds ?: return
+        val drawable = safeMapOverlay.drawable ?: return
+        // WMS 이미지는 북쪽이 위이므로 지리 좌표 네 모서리를 현재 지도에 맞춰 변환한다.
+        val corners = listOf(
+            LatLng.from(bounds.north, bounds.west),
+            LatLng.from(bounds.north, bounds.east),
+            LatLng.from(bounds.south, bounds.east),
+            LatLng.from(bounds.south, bounds.west),
+        ).map { map.toScreenPoint(it) ?: return }
+        val width = drawable.intrinsicWidth.toFloat()
+        val height = drawable.intrinsicHeight.toFloat()
+        val matrix = Matrix()
+        if (matrix.setPolyToPoly(
+                floatArrayOf(0f, 0f, width, 0f, width, height, 0f, height), 0,
+                corners.flatMap { listOf(it.x.toFloat(), it.y.toFloat()) }.toFloatArray(), 0, 4,
+            )) {
+            safeMapOverlay.imageMatrix = matrix
+        }
     }
 
     /**
@@ -663,8 +781,10 @@ class MapActivity : ComponentActivity() {
                     return
                 }
                 val previous = safeMapOverlay.drawable
+                safeMapImageBounds = effect.bounds
                 safeMapOverlay.setImageBitmap(effect.bitmap)
-                safeMapOverlay.visibility = View.VISIBLE
+                kakaoMap?.let(::positionSafeMapImage)
+                safeMapOverlay.visibility = if (cameraMoving) View.GONE else View.VISIBLE
                 (previous as? BitmapDrawable)?.bitmap
                     ?.takeIf { it !== effect.bitmap && !it.isRecycled }
                     ?.recycle()
@@ -1277,27 +1397,50 @@ class MapActivity : ComponentActivity() {
 
     private fun renderMyLocation(location: Location, center: Boolean) {
         lastMyLocation = location
+        headingTracker.updateLocation(location)
         val map = kakaoMap ?: return
         val position = LatLng.from(location.latitude, location.longitude)
         val existing = myLocationMarker
         if (existing == null) {
-            val drawable = requireNotNull(ContextCompat.getDrawable(this, R.drawable.marker_my_location))
-            val bitmap = Bitmap.createBitmap(drawable.intrinsicWidth.coerceAtLeast(1),
-                drawable.intrinsicHeight.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-            drawable.setBounds(0, 0, bitmap.width, bitmap.height)
-            drawable.draw(Canvas(bitmap))
-            val style = LabelStyle.from(bitmap).setAnchorPoint(0.5f, 0.5f)
+            val dotStyle = createMyLocationStyle(R.drawable.marker_my_location)
+            myLocationDotStyle = dotStyle
+            myLocationHeadingStyle = createMyLocationStyle(R.drawable.marker_my_location_heading)
+            myLocationHasHeading = false
             myLocationMarker = map.labelManager?.layer?.addLabel(
-                LabelOptions.from("my-location", position).setStyles(style),
+                LabelOptions.from("my-location", position).setStyles(dotStyle)
+                    .setTransform(TransformMethod.AbsoluteRotation),
             )
         } else {
             existing.moveTo(position, 800)
         }
+        updateMyLocationHeading()
         if (center) {
             map.moveCamera(CameraUpdateFactory.newCenterPosition(position, 17))
             myLocationCentered = true
         }
-        myLocationStatus.text = if (GpsSharingService.isSharing(this)) "위치 공유 중" else "내 위치 표시 중"
+        myLocationStatus.text = if (GpsSharingService.isSharing(this)) GpsSharingService.statusText(this) else "내 위치 표시 중"
+    }
+
+    private fun createMyLocationStyle(resource: Int): LabelStyles {
+        val drawable = requireNotNull(ContextCompat.getDrawable(this, resource))
+        val bitmap = Bitmap.createBitmap(drawable.intrinsicWidth.coerceAtLeast(1),
+            drawable.intrinsicHeight.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, bitmap.width, bitmap.height)
+        drawable.draw(Canvas(bitmap))
+        return LabelStyles.from(LabelStyle.from(bitmap).setAnchorPoint(0.5f, 0.5f))
+    }
+
+    private fun updateMyLocationHeading() {
+        val marker = myLocationMarker ?: return
+        // 방위 센서가 없는 기기는 위치에서 제공하는 이동 방향을 사용한다.
+        val heading = deviceHeading ?: lastMyLocation?.takeIf { it.hasBearing() }?.bearing
+        val hasHeading = heading != null
+        if (myLocationHasHeading != hasHeading) {
+            val style = if (hasHeading) myLocationHeadingStyle else myLocationDotStyle
+            style?.let { marker.changeStyles(it) }
+            myLocationHasHeading = hasHeading
+        }
+        if (heading != null) marker.rotateTo(Math.toRadians(heading.toDouble()).toFloat())
     }
 
     private fun startGpsSharing() {
@@ -1331,6 +1474,7 @@ class MapActivity : ComponentActivity() {
         )
         ContextCompat.registerReceiver(this, gpsStateReceiver, IntentFilter().apply {
             addAction(GpsSharingService.STATE_STARTED)
+            addAction(GpsSharingService.STATE_STARTING)
             addAction(GpsSharingService.STATE_SENT)
             addAction(GpsSharingService.STATE_RETRY)
             addAction(GpsSharingService.STATE_STOPPED)
@@ -1350,6 +1494,7 @@ class MapActivity : ComponentActivity() {
         super.onResume()
         NotificationBadge.refresh(this)
         mapView?.resume()
+        headingTracker.start()
         activeEmergencyId = emergencySessionStore.activeEmergencyId()
         // 백그라운드(워치 자동 SOS 등)에서 시작하지 못한 위치 공유를 이어서 시작. 이미 돌고 있으면 영향 없음
         activeEmergencyId?.let { id ->
@@ -1368,6 +1513,7 @@ class MapActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        headingTracker.stop()
         mapView?.pause()
         super.onPause()
     }

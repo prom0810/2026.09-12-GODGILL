@@ -20,6 +20,7 @@ import com.safewalk.R
 import com.safewalk.auth.TokenStore
 import com.safewalk.common.network.ApiClient
 import com.safewalk.login.LoginActivity
+import com.safewalk.location.SharedLocationMapActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,11 +136,18 @@ class GuardianActivity : ComponentActivity() {
             wardList.addView(card(
                 title = ward.wardName,
                 description = detail,
-                actions = listOf("연결 끊기" to {
-                    confirm("${ward.wardName}님과의 보호자 연결을 끊을까요?") {
-                        runAction("연결을 끊었습니다.") { it.leave(ward.guardianId) }
-                    }
-                }),
+                actions = buildList {
+                    if (ward.canViewLocation && ward.userId > 0L) add("위치·경로 보기" to {
+                        startActivity(Intent(this@GuardianActivity, SharedLocationMapActivity::class.java)
+                            .putExtra(SharedLocationMapActivity.EXTRA_USER_ID, ward.userId)
+                            .putExtra(SharedLocationMapActivity.EXTRA_USER_NAME, ward.wardName))
+                    })
+                    add("연결 끊기" to {
+                        confirm("${ward.wardName}님과의 보호자 연결을 끊을까요?") {
+                            runAction("연결을 끊었습니다.") { it.leave(ward.guardianId) }
+                        }
+                    })
+                },
             ))
         }
     }
