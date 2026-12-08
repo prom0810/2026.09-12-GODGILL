@@ -38,6 +38,26 @@ class MultiEntranceRoutePlannerTest {
     }
 
     @Test
+    fun `real road network selects an average optimized route with facility scores`() {
+        val access = catalog()
+        val roadData = asset("road_network.json")
+        val base = OverpassGraphParser().parse(roadData, RouteSafetyData(emptyList(), emptyList(), emptyList()))
+        val cctv = base.nodes.values.filterIndexed { index, _ -> index % 40 == 0 }
+            .map { CctvSite(it.lat, it.lon, "테스트 시설", "방범", 1) }
+        val data = RouteSafetyData(cctv, emptyList(), emptyList())
+        val graph = access.connect(OverpassGraphParser().parse(roadData, data), data)
+        val plan = MultiEntranceRoutePlanner(access).calculate(graph, station,
+            Place("서쪽 목적지", "", 36.81399937225787, 127.13601105620249)) as RoutePlan.Complete
+        val shortest = requireNotNull(plan.shortest)
+        val safe = requireNotNull(plan.safe)
+        val extended = requireNotNull(plan.extendedSafe)
+        assertTrue(extended.totalDistanceMeters <= shortest.totalDistanceMeters * 1.5 + 1e-6)
+        assertTrue(extended.averageSafetyScore >= safe.averageSafetyScore - 1e-12)
+        val nodes = extended.segments.map { it.from.id } + extended.segments.last().to.id
+        assertEquals(nodes.size, nodes.distinct().size)
+    }
+
+    @Test
     fun `east destination selects exit 1 without asking the user to choose an exit`() {
         val access = catalog()
         val graph = realGraph(access)
@@ -77,11 +97,11 @@ class MultiEntranceRoutePlannerTest {
             {"id":"exit-west","name":"서쪽 출구","latitude":0,"longitude":-0.00001,"roadNodeId":"west"}]}]}"""
     }
 
-    private fun syntheticGraph(westDistance: Double, westConnected: Boolean = true): RouteGraph = RouteGraph(
+    private fun syntheticGraph(westDistance: Double, westConnected: Boolean = true, eastScore: Double = .3, westScore: Double = 1.0): RouteGraph = RouteGraph(
         mapOf("east" to RouteNode("east", 0.0, .00001), "west" to RouteNode("west", 0.0, -.00001),
             "end" to RouteNode("end", 0.0, .00002)),
-        mapOf("east" to listOf(RouteEdge("end", 100.0, .3)),
-            "west" to if (westConnected) listOf(RouteEdge("end", westDistance, 1.0)) else emptyList()),
+        mapOf("east" to listOf(RouteEdge("end", 100.0, eastScore)),
+            "west" to if (westConnected) listOf(RouteEdge("end", westDistance, westScore)) else emptyList()),
     )
 
     private fun syntheticPlan(westDistance: Double, westConnected: Boolean = true): RoutePlan.Complete {
@@ -100,6 +120,60 @@ class MultiEntranceRoutePlannerTest {
         val overBudget = syntheticPlan(westDistance = 125.0)
         assertEquals("동쪽 출구", overBudget.safe?.startAccess?.name)
         assertEquals(100.0, overBudget.safe!!.totalDistanceMeters, 1e-9)
+    }
+
+    @Test
+    fun `extended safe route uses the fifty percent budget while retaining the twenty percent route`() {
+        val nodes = listOf(
+            RouteNode("start", 0.0, 0.0),
+            RouteNode("safe", 0.0, .001),
+            RouteNode("extended", 0.0, .002),
+            RouteNode("over", 0.0, .003),
+            RouteNode("end", 0.0, .004),
+        ).associateBy { it.id }
+        val graph = RouteGraph(nodes, mapOf(
+            "start" to listOf(
+                RouteEdge("end", 100.0, .1),
+                RouteEdge("safe", 60.0, .6),
+                RouteEdge("extended", 75.0, .9),
+                RouteEdge("over", 75.5, 1.0),
+            ),
+            "safe" to listOf(RouteEdge("end", 60.0, .6)),
+            "extended" to listOf(RouteEdge("end", 75.0, .9)),
+            "over" to listOf(RouteEdge("end", 75.5, 1.0)),
+        ))
+        val plan = MultiEntranceRoutePlanner(syntheticAccess()).calculate(graph,
+            Place("출발", "", 0.0, 0.0), Place("도착", "", 0.0, .004)) as RoutePlan.Complete
+
+        assertEquals(100.0, plan.shortest!!.totalDistanceMeters, 1e-9)
+        assertEquals(120.0, plan.safe!!.totalDistanceMeters, 1e-9)
+        assertEquals(150.0, plan.extendedSafe!!.totalDistanceMeters, 1e-9)
+        assertTrue(plan.extendedSafe.environmentExposureCost < plan.safe.environmentExposureCost)
+    }
+
+    @Test
+    fun `extended route selects the highest average score across entrances even with higher exposure`() {
+        val access = syntheticAccess()
+        val graph = access.connect(syntheticGraph(150.0, eastScore = .7, westScore = .78),
+            RouteSafetyData(emptyList(), emptyList(), emptyList()))
+        val plan = MultiEntranceRoutePlanner(access).calculate(graph, Place("가상역", "", 0.0, 0.0),
+            Place("목적지", "", 0.0, .00002)) as RoutePlan.Complete
+        assertEquals("동쪽 출구", plan.safe?.startAccess?.name)
+        assertEquals("서쪽 출구", plan.extendedSafe?.startAccess?.name)
+        assertEquals(.78, plan.extendedSafe!!.averageSafetyScore, 1e-9)
+        assertTrue(plan.extendedSafe.environmentExposureCost > plan.safe!!.environmentExposureCost)
+    }
+
+    @Test
+    fun `extended safe route compares station exits using the global fifty percent limit`() {
+        val withinBudget = syntheticPlan(westDistance = 150.0)
+        assertEquals("동쪽 출구", withinBudget.safe?.startAccess?.name)
+        assertEquals("서쪽 출구", withinBudget.extendedSafe?.startAccess?.name)
+        assertEquals(150.0, withinBudget.extendedSafe!!.totalDistanceMeters, 1e-9)
+
+        val overBudget = syntheticPlan(westDistance = 151.0)
+        assertEquals("동쪽 출구", overBudget.extendedSafe?.startAccess?.name)
+        assertEquals(100.0, overBudget.extendedSafe!!.totalDistanceMeters, 1e-9)
     }
 
     @Test

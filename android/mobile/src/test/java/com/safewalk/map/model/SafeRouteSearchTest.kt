@@ -80,6 +80,69 @@ class SafeRouteSearchTest {
     }
 
     @Test
+    fun highestAverageAcceptsHigherTotalExposureWithinBudget() {
+        val graph = graph(mapOf(
+            "start" to listOf(RouteEdge("end", 100.0, .70), RouteEdge("safer", 75.0, .78)),
+            "safer" to listOf(RouteEdge("end", 75.0, .78)),
+        ))
+        assertEquals(100.0, SafeRouteSearch.findRoute(graph, "start", "end", 150.0)!!.totalDistanceMeters, 1e-9)
+        val result = SafeRouteSearch.findHighestAverageRoute(graph, "start", "end", 150.0)!!
+        assertEquals(150.0, result.totalDistanceMeters, 1e-9)
+        assertEquals(.78, result.averageSafetyScore, 1e-9)
+        assertEquals(100.0, SafeRouteSearch.findHighestAverageRoute(graph, "start", "end", 149.0)!!.totalDistanceMeters, 1e-9)
+    }
+
+    @Test
+    fun highestAverageDoesNotPadScoreWithCyclesAndBreaksTiesByDistance() {
+        val graph = graph(mapOf(
+            "start" to listOf(RouteEdge("end", 100.0, .7), RouteEdge("loop", 10.0, 1.0),
+                RouteEdge("long", 60.0, .7)),
+            "loop" to listOf(RouteEdge("start", 10.0, 1.0)),
+            "long" to listOf(RouteEdge("end", 60.0, .7)),
+        ))
+        val result = SafeRouteSearch.findHighestAverageRoute(graph, "start", "end", 150.0)!!
+        assertEquals(100.0, result.totalDistanceMeters, 1e-9)
+        assertEquals(.7, result.averageSafetyScore, 1e-9)
+        assertNull(SafeRouteSearch.findHighestAverageRoute(graph, "start", "end", 99.0))
+    }
+
+    @Test
+    fun highestAverageMatchesExhaustiveSimplePaths() {
+        val random = Random(20261207)
+        repeat(100) {
+            val adjacency = (0 until 6).associate { from -> from.toString() to (0 until 6).filter {
+                it != from && random.nextDouble() < .4
+            }.map { RouteEdge(it.toString(), random.nextInt(5, 31).toDouble(), listOf(.1, .5, .8, 1.0).random(random)) } }
+            val graph = graph(adjacency)
+            val budget = random.nextInt(20, 81).toDouble()
+            var bestScore = -1.0
+            var bestDistance = Double.POSITIVE_INFINITY
+            fun enumerate(id: String, visited: Set<String>, distance: Double, exposure: Double) {
+                if (id == "5") {
+                    val score = 1.0 - exposure / distance
+                    if (score > bestScore + 1e-12 || kotlin.math.abs(score - bestScore) <= 1e-12 && distance < bestDistance) {
+                        bestScore = score
+                        bestDistance = distance
+                    }
+                    return
+                }
+                for (edge in graph.adjacency[id].orEmpty()) {
+                    if (edge.toNodeId in visited || distance + edge.distanceMeters > budget) continue
+                    enumerate(edge.toNodeId, visited + edge.toNodeId, distance + edge.distanceMeters,
+                        exposure + edge.distanceMeters * (1 - edge.safetyScore))
+                }
+            }
+            enumerate("0", setOf("0"), 0.0, 0.0)
+            val result = SafeRouteSearch.findHighestAverageRoute(graph, "0", "5", budget)
+            if (bestScore < 0.0) assertNull(result) else {
+                assertNotNull(result)
+                assertEquals(bestScore, result!!.averageSafetyScore, 1e-9)
+                assertEquals(bestDistance, result.totalDistanceMeters, 1e-9)
+            }
+        }
+    }
+
+    @Test
     fun directedGraphsMatchExhaustiveSimplePathSearchUnderDistanceConstraint() {
         val random = Random(20261124)
         repeat(100) {

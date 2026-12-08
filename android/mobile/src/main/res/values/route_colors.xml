@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="route_shortest">#C62828</color>
+    <color name="route_safe">#2E7D32</color>
+    <color name="route_extended_safe">#1565C0</color>
+</resources>

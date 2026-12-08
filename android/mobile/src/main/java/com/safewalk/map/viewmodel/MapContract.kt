@@ -35,14 +35,20 @@ data class RouteUiState(
     val endName: String = "",
     val shortestResult: RouteAStar.RouteResult? = null,
     val safeResult: RouteAStar.RouteResult? = null,
+    val extendedSafeResult: RouteAStar.RouteResult? = null,
     val displayedIsSafe: Boolean = false,
+    val displayedExtendedSafe: Boolean = false,
     val isLoading: Boolean = false,
     val guidance: GuidanceState? = null,
     /** 안내 시작·종료 요청이 서버로 가는 중 (버튼 중복 클릭 방지) */
     val guidanceBusy: Boolean = false,
 ) {
     val displayedResult: RouteAStar.RouteResult?
-        get() = if (displayedIsSafe) safeResult else shortestResult
+        get() = when {
+            displayedExtendedSafe -> extendedSafeResult
+            displayedIsSafe -> safeResult
+            else -> shortestResult
+        }
 }
 
 data class PlaceSelectionUiState(
@@ -79,5 +85,5 @@ sealed interface MapEffect {
     /** 입력창 텍스트를 채운다. null이면 그 입력창은 그대로 둔다. */
     data class FillRouteQueries(val startName: String?, val endName: String?) : MapEffect
     data class ShowMessage(val text: UiText) : MapEffect
-    data class RequestBirthDate(val isSafeRoute: Boolean) : MapEffect
+    data class RequestBirthDate(val isSafeRoute: Boolean, val extendedSafeRoute: Boolean = false) : MapEffect
 }
