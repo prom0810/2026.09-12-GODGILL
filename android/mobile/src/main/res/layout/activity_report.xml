@@ -215,6 +215,38 @@
                 android:orientation="vertical"
                 android:visibility="gone">
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:text="제보 위치 · 지도를 눌러 마커를 옮겨 주세요."
+                    android:textColor="#171A19"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <com.safewalk.report.view.ReportLocationMapContainer
+                    android:id="@+id/report_location_map"
+                    android:layout_width="match_parent"
+                    android:layout_height="240dp"
+                    android:layout_marginTop="10dp" />
+
+                <TextView
+                    android:id="@+id/report_location_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingVertical="8dp"
+                    android:text="제보 위치를 확인하는 중…"
+                    android:textColor="#737A77"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/report_use_current_location"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:backgroundTint="#E9EEEB"
+                    android:text="현재 위치로 마커 이동"
+                    android:textColor="#343A37" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -321,7 +353,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:gravity="center"
-                    android:text="현재 위치를 기준으로 제보합니다."
+                    android:text="지도에 표시된 마커 위치로 제보합니다."
                     android:textColor="#737A77"
                     android:textSize="12sp" />
 
