@@ -26,6 +26,15 @@ public class UserService {
                 .orElseThrow(() -> new UnauthorizedException("존재하지 않거나 탈퇴한 사용자입니다. 다시 로그인해 주세요."));
     }
 
+    /** 관리자만 쓸 수 있는 기능. 관리자가 아니면 403 (관리자는 DB users.is_admin으로 지정) */
+    public User getActiveAdmin(Long userId) {
+        User user = getActiveUser(userId);
+        if (!user.isAdmin()) {
+            throw new com.safewalk.auth.ForbiddenException("관리자만 사용할 수 있는 기능입니다.");
+        }
+        return user;
+    }
+
     /**
      * 탈퇴하지 않은 사용자를 쓰기 잠금과 함께 반환한다. 없으면 401.
      * 호출하는 쪽의 트랜잭션이 끝날 때까지 같은 사용자에 대한 다른 잠금 요청은 대기한다.

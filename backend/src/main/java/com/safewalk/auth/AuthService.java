@@ -96,7 +96,7 @@ public class AuthService {
         guardianService.addGuardiansOnSignup(saved, request.guardians());
 
         String token = jwtProvider.createToken(saved.getUserId(), saved.getEmail(), userType.getTypeName());
-        return new AuthResponse(saved.getUserId(), saved.getEmail(), userType.getTypeName(), token);
+        return new AuthResponse(saved.getUserId(), saved.getEmail(), userType.getTypeName(), token, saved.isAdmin());
     }
 
     @Transactional(readOnly = true)
@@ -117,6 +117,6 @@ public class AuthService {
 
         String typeName = user.getUserType().getTypeName();
         String token = jwtProvider.createToken(user.getUserId(), user.getEmail(), typeName);
-        return new AuthResponse(user.getUserId(), user.getEmail(), typeName, token);
+        return new AuthResponse(user.getUserId(), user.getEmail(), typeName, token, user.isAdmin());
     }
 }

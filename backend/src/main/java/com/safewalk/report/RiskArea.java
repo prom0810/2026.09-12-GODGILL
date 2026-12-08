@@ -13,7 +13,7 @@ import java.time.OffsetDateTime;
 /**
  * 위험구역 (risk_area 테이블). 중심 좌표 + 반경(m)의 원형 구역.
  * 앱이 경로 안전도 감점(risk_score)과 안내 중 위험구역 접근·진입 알림에 쓴다.
- * 지금은 조회만 한다 (등록·해결 처리는 관리자 기능에서 다룰 예정).
+ * 관리자가 직접 등록·수정하거나(RiskAreaAdminService), 사용자 제보를 승인해 만든다. 해결되면 삭제하지 않고 RESOLVED로 둔다.
  */
 @Entity
 @Table(name = "risk_area")
@@ -61,6 +61,54 @@ public class RiskArea {
 
     /** JPA 전용 기본 생성자 */
     protected RiskArea() {
+    }
+
+    public RiskArea(RiskType riskType, RiskAreaSource source, double lat, double lng, double radius,
+                    double riskScore, String description) {
+        this.riskType = riskType;
+        this.source = source;
+        this.lat = lat;
+        this.lng = lng;
+        this.radius = radius;
+        this.riskScore = riskScore;
+        this.description = description;
+    }
+
+    public void changeRiskType(RiskType riskType) {
+        this.riskType = riskType;
+    }
+
+    public void moveTo(double lat, double lng) {
+        this.lat = lat;
+        this.lng = lng;
+    }
+
+    public void changeRadius(double radius) {
+        this.radius = radius;
+    }
+
+    public void changeRiskScore(double riskScore) {
+        this.riskScore = riskScore;
+    }
+
+    public void changeDescription(String description) {
+        this.description = description;
+    }
+
+    public void changeStatus(RiskAreaStatus status) {
+        this.status = status;
+    }
+
+    public void touch() {
+        this.updatedAt = OffsetDateTime.now();
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public OffsetDateTime getUpdatedAt() {
+        return updatedAt;
     }
 
     public Long getRiskAreaId() {

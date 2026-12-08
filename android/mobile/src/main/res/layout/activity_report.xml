@@ -17,22 +17,74 @@
             android:orientation="vertical"
             android:padding="24dp">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="안전 제보"
-                android:textColor="#171A19"
-                android:textSize="26sp"
-                android:textStyle="bold" />
-
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="이웃이 공유한 위험 요소를 확인하고 새로운 제보를 등록해 보세요."
-                android:textColor="#737A77"
-                android:textSize="14sp" />
+                android:gravity="top"
+                android:orientation="horizontal">
 
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="안전 제보"
+                            android:textColor="#171A19"
+                            android:textSize="26sp"
+                            android:textStyle="bold" />
+
+                        <!-- 관리자(로그인 응답 admin=true)에게만 보인다 -->
+                        <TextView
+                            android:id="@+id/report_admin_badge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:background="@drawable/report_admin_badge_background"
+                            android:paddingHorizontal="8dp"
+                            android:paddingVertical="2dp"
+                            android:text="관리자"
+                            android:textColor="#FFFFFF"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/report_subtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="이웃이 공유한 위험 요소를 확인하고 새로운 제보를 남겨 보세요."
+                        android:textColor="#737A77"
+                        android:textSize="14sp" />
+                </LinearLayout>
+
+                <!-- 관리자 메뉴에는 "제보 작성" 탭이 없어서 이 버튼으로 작성 화면을 연다 -->
+                <Button
+                    android:id="@+id/report_write_button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginStart="8dp"
+                    android:backgroundTint="#4E7B64"
+                    android:contentDescription="제보 작성"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="14dp"
+                    android:text="+ 작성"
+                    android:textColor="#FFFFFF"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- 상단 메뉴: 일반(전체 제보 / 내 제보 / 제보 작성), 관리자(처리 대기 / 전체 제보 / 위험구역) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -40,23 +92,87 @@
                 android:orientation="horizontal">
 
                 <Button
-                    android:id="@+id/report_show_feed"
+                    android:id="@+id/report_tab_1"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
                     android:layout_weight="1"
                     android:backgroundTint="#252A28"
-                    android:text="제보 목록"
-                    android:textColor="#FFFFFF" />
+                    android:paddingHorizontal="4dp"
+                    android:text="전체 제보"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
 
                 <Button
-                    android:id="@+id/report_show_form"
+                    android:id="@+id/report_tab_2"
                     android:layout_width="0dp"
                     android:layout_height="48dp"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:backgroundTint="#E9EEEB"
+                    android:paddingHorizontal="4dp"
+                    android:text="내 제보"
+                    android:textColor="#343A37"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/report_tab_3"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_marginStart="6dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#E9EEEB"
+                    android:paddingHorizontal="4dp"
                     android:text="제보 작성"
-                    android:textColor="#343A37" />
+                    android:textColor="#343A37"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- 내 제보: 상태별 개수 -->
+            <LinearLayout
+                android:id="@+id/report_summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/report_summary_pending"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/map_panel_background"
+                    android:gravity="center"
+                    android:padding="10dp"
+                    android:text="-\n처리 대기"
+                    android:textColor="#8A5300"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/report_summary_approved"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/map_panel_background"
+                    android:gravity="center"
+                    android:padding="10dp"
+                    android:text="-\n위험구역 등록"
+                    android:textColor="#2F6B4F"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/report_summary_rejected"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/map_panel_background"
+                    android:gravity="center"
+                    android:padding="10dp"
+                    android:text="-\n반려"
+                    android:textColor="#4A504D"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -87,7 +203,7 @@
                     android:layout_height="48dp"
                     android:layout_marginTop="12dp"
                     android:backgroundTint="#E9EEEB"
-                    android:text="이전 제보 더 보기"
+                    android:text="더 보기"
                     android:textColor="#343A37"
                     android:visibility="gone" />
             </LinearLayout>
@@ -218,6 +334,78 @@
                     android:text="제보 등록"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 관리자 "위험구역" 메뉴 (RiskAreaAdminSection). 마이페이지 버튼도 여기로 연다 -->
+            <LinearLayout
+                android:id="@+id/report_area_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/report_area_active"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:backgroundTint="#252A28"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="사용 중"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/report_area_resolved"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:layout_marginStart="6dp"
+                        android:backgroundTint="#E9EEEB"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="해결됨"
+                        android:textColor="#343A37"
+                        android:textSize="13sp" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <Button
+                        android:id="@+id/report_area_add"
+                        android:layout_width="wrap_content"
+                        android:layout_height="44dp"
+                        android:backgroundTint="#E3F1E8"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:text="+ 직접 등록"
+                        android:textColor="#2F6B4F"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/report_area_status"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:padding="12dp"
+                    android:text="불러오는 중…"
+                    android:textColor="#737A77"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:id="@+id/report_area_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

@@ -28,6 +28,15 @@ data class RiskReportItem(
     val status: String,
     val createdAt: String,
     val images: List<RiskReportImage>,
+    /** 반려 사유 (반려된 내 제보·관리자 화면에서만 값이 있음) */
+    val rejectReason: String = "",
+)
+
+/** 상태별 제보 개수 (서버 ReportStatusSummary) */
+data class ReportSummary(
+    val pending: Long,
+    val approved: Long,
+    val rejected: Long,
 )
 
 data class RiskReportPage(
@@ -65,8 +74,27 @@ class RiskReportRepository(context: Context) {
         )
     }
 
-    fun page(page: Int, size: Int = 20): RiskReportPage {
-        val data = api.getObject("/api/risk-reports?page=$page&size=$size")
+    /** 전체 제보 (반려 제외, 최신순) */
+    fun page(page: Int, size: Int = 20): RiskReportPage =
+        parsePage(api.getObject("/api/risk-reports?page=$page&size=$size"), page)
+
+    /** 내 제보 (반려 포함, 최신순) */
+    fun myPage(page: Int, size: Int = 20): RiskReportPage =
+        parsePage(api.getObject("/api/risk-reports/me?page=$page&size=$size"), page)
+
+    /** 내 제보 상태별 개수 */
+    fun mySummary(): ReportSummary = parseSummary(api.getObject("/api/risk-reports/me/summary"))
+
+    /** 처리 대기 중인 내 제보에 사진 추가 (제보당 최대 3장) */
+    fun addImages(reportId: Long, images: List<ApiClient.MultipartPart>): RiskReportItem =
+        parseItem(api.postMultipartObject("/api/risk-reports/$reportId/images", emptyMap(), images))
+
+    /** 처리 대기 중인 내 제보의 사진 1장 삭제 */
+    fun deleteImage(reportId: Long, imageId: Long) {
+        api.delete("/api/risk-reports/$reportId/images/$imageId")
+    }
+
+    fun parsePage(data: JSONObject, page: Int): RiskReportPage {
         val items = data.optJSONArray("items")
         return RiskReportPage(
             items = buildList {
@@ -84,7 +112,7 @@ class RiskReportRepository(context: Context) {
     fun detail(reportId: Long): RiskReportItem =
         parseItem(api.getObject("/api/risk-reports/$reportId"))
 
-    private fun parseItem(data: JSONObject): RiskReportItem {
+    fun parseItem(data: JSONObject): RiskReportItem {
         val images = data.optJSONArray("images")
         return RiskReportItem(
             reportId = data.getLong("reportId"),
@@ -97,6 +125,7 @@ class RiskReportRepository(context: Context) {
             mine = data.optBoolean("mine"),
             status = data.optString("status", "PENDING"),
             createdAt = data.optString("createdAt"),
+            rejectReason = data.stringOrEmpty("rejectReason"),
             images = buildList {
                 if (images != null) {
                     for (index in 0 until images.length()) {
@@ -113,4 +142,12 @@ class RiskReportRepository(context: Context) {
 
     private fun JSONObject.stringOrEmpty(name: String): String =
         if (isNull(name)) "" else optString(name)
+
+    companion object {
+        fun parseSummary(data: JSONObject) = ReportSummary(
+            pending = data.optLong("pending"),
+            approved = data.optLong("approved"),
+            rejected = data.optLong("rejected"),
+        )
+    }
 }

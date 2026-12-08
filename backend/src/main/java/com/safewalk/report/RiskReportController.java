@@ -57,6 +57,22 @@ public class RiskReportController {
         return ApiResponse.ok(riskReportService.getReports(userId, page, size));
     }
 
+    /** 내 제보 목록 (반려 포함, 최신순). "/{reportId}"보다 이 경로가 먼저 매칭된다 */
+    @GetMapping("/me")
+    public ApiResponse<RiskReportPageResponse> myReports(
+            @LoginUser Long userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        return ApiResponse.ok(riskReportService.getMyReports(userId, page, size));
+    }
+
+    /** 내 제보 상태별 개수 (처리 대기 / 위험구역 등록 / 반려) */
+    @GetMapping("/me/summary")
+    public ApiResponse<ReportStatusSummary> mySummary(@LoginUser Long userId) {
+        return ApiResponse.ok(riskReportService.getMySummary(userId));
+    }
+
     @GetMapping("/{reportId}")
     public ApiResponse<RiskReportResponse> getReport(@LoginUser Long userId, @PathVariable Long reportId) {
         return ApiResponse.ok(riskReportService.getReport(userId, reportId));

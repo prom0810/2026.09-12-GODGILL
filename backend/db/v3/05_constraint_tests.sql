@@ -159,6 +159,8 @@ DO $do$ BEGIN
       $q$INSERT INTO risk_report (user_id, risk_type, lat, lng, risk_area_id) VALUES (1, 'DARK_ROAD', 36.8, 127.1, 1)$q$);
     PERFORM pg_temp.expect_error('risk_report: 상태만 먼저 APPROVED로 변경', 'ck_risk_report_area_when_approved',
       $q$INSERT INTO risk_report (report_id, user_id, risk_type, lat, lng) VALUES (99, 1, 'OTHER', 36.8, 127.1); UPDATE risk_report SET status = 'APPROVED' WHERE report_id = 99$q$);
+    PERFORM pg_temp.expect_error('risk_report: 반려가 아닌데 반려 사유 있음', 'ck_risk_report_reject_reason',
+      $q$INSERT INTO risk_report (user_id, risk_type, lat, lng, reject_reason) VALUES (1, 'DARK_ROAD', 36.8, 127.1, '중복 제보')$q$);
     PERFORM pg_temp.expect_error('risk_area: 제보가 연결된 구역 삭제 (RESTRICT)', 'fk_risk_report_area',
       $q$DELETE FROM risk_area WHERE risk_area_id = 1$q$);
     PERFORM pg_temp.expect_error('risk_area: 반경 0', 'ck_risk_area_radius',

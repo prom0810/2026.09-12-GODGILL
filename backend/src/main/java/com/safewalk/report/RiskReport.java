@@ -58,6 +58,10 @@ public class RiskReport {
     @Column(name = "risk_area_id")
     private Long riskAreaId;
 
+    /** 반려 사유 (관리자가 반려할 때 선택·입력, 없을 수 있음). 반려된 제보에만 값이 있다 */
+    @Column(name = "reject_reason", length = 200)
+    private String rejectReason;
+
     @Column(name = "created_at", nullable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
@@ -121,6 +125,10 @@ public class RiskReport {
         return riskAreaId;
     }
 
+    public String getRejectReason() {
+        return rejectReason;
+    }
+
     public OffsetDateTime getCreatedAt() {
         return createdAt;
     }
@@ -132,5 +140,24 @@ public class RiskReport {
     /** 사진 추가·삭제 등 제보 내용이 바뀐 시각을 기록한다. */
     public void touch() {
         this.updatedAt = OffsetDateTime.now();
+    }
+
+    /** 관리자 승인: 이 제보로 만든 위험구역과 연결한다 (DB 제약: APPROVED ↔ risk_area_id 있음) */
+    public void approve(Long riskAreaId) {
+        this.status = ReportStatus.APPROVED;
+        this.riskAreaId = riskAreaId;
+        touch();
+    }
+
+    /** 관리자 반려 (사유 없이) */
+    public void reject() {
+        reject(null);
+    }
+
+    /** 관리자 반려. reason은 서비스에서 정리한 값(앞뒤 공백 제거, 200자 이하, 없으면 null) */
+    public void reject(String reason) {
+        this.status = ReportStatus.REJECTED;
+        this.rejectReason = reason;
+        touch();
     }
 }
