@@ -12,6 +12,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -20,6 +21,15 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
+import com.kakao.vectormap.KakaoMap
+import com.kakao.vectormap.KakaoMapReadyCallback
+import com.kakao.vectormap.LatLng
+import com.kakao.vectormap.MapLifeCycleCallback
+import com.kakao.vectormap.MapView
+import com.kakao.vectormap.camera.CameraUpdateFactory
+import com.kakao.vectormap.label.Label
+import com.kakao.vectormap.label.LabelOptions
+import com.safewalk.BuildConfig
 import com.safewalk.R
 import com.safewalk.auth.TokenStore
 import com.safewalk.common.network.ApiClient
@@ -72,6 +82,10 @@ class ReportActivity : BaseMainTabActivity() {
     private var loading = false
     /** 메뉴를 바꾸면 늘어난다. 이전 메뉴의 늦게 온 응답은 버린다 */
     private var listGeneration = 0
+    private var locationMapView: MapView? = null
+    private var locationMap: KakaoMap? = null
+    private var locationMarker: Label? = null
+    private var reportPosition: LatLng? = null
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         selectedImages = uris.distinct().take(ReportImageParts.MAX_IMAGES)
@@ -81,6 +95,12 @@ class ReportActivity : BaseMainTabActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState?.containsKey("report_latitude") == true) {
+            reportPosition = LatLng.from(
+                savedInstanceState.getDouble("report_latitude"),
+                savedInstanceState.getDouble("report_longitude"),
+            )
+        }
         repository = RiskReportRepository(this)
         adminRepository = RiskAreaAdminRepository(this)
         reportList = findViewById(R.id.report_list)
@@ -101,6 +121,7 @@ class ReportActivity : BaseMainTabActivity() {
         findViewById<Button>(R.id.report_write_button).setOnClickListener { show(Tab.WRITE) }
         findViewById<Button>(R.id.submit_report_button).setOnClickListener { submitReport() }
         findViewById<Button>(R.id.report_select_images).setOnClickListener { imagePicker.launch("image/*") }
+        findViewById<Button>(R.id.report_use_current_location).setOnClickListener { useCurrentLocation() }
         loadMore.setOnClickListener { loadPage(reset = false) }
 
         admin = TokenStore(this).isAdmin()
@@ -117,6 +138,7 @@ class ReportActivity : BaseMainTabActivity() {
 
     override fun onResume() {
         super.onResume()
+        locationMapView?.resume()
         if (!::repository.isInitialized) return
         // 다른 탭에서 로그아웃·다시 로그인했을 수 있다
         val nowAdmin = TokenStore(this).isAdmin()
@@ -187,6 +209,7 @@ class ReportActivity : BaseMainTabActivity() {
             Tab.AREAS -> "경로 추천에 반영되는 위험구역을 관리해요."
         }
         styleTabs()
+        if (currentTab == Tab.WRITE) startLocationMap()
         if (!reload) {
             // onCreate·onNewIntent 직후에는 onResume이 곧 불러온다
             return
@@ -419,6 +442,112 @@ class ReportActivity : BaseMainTabActivity() {
 
     // ── 작성 ──────────────────────────────────────────────────────────────
 
+    private fun startLocationMap() {
+        if (locationMapView != null) return
+        val status = findViewById<TextView>(R.id.report_location_status)
+        if (BuildConfig.KAKAO_NATIVE_APP_KEY.isBlank()) {
+            status.text = "지도를 표시할 수 없습니다. 지도 설정을 확인해 주세요."
+            return
+        }
+        if (reportPosition == null) {
+            PhoneLocation.refresh(this)
+            val latitude = WatchState.lastLat
+            val longitude = WatchState.lastLon
+            if (latitude != null && longitude != null) reportPosition = LatLng.from(latitude, longitude)
+        }
+        val initialPosition = reportPosition ?: LatLng.from(37.5665, 126.9780)
+        val view = MapView(this)
+        locationMapView = view
+        findViewById<FrameLayout>(R.id.report_location_map).addView(view, FrameLayout.LayoutParams(-1, -1))
+        view.start(object : MapLifeCycleCallback() {
+            override fun onMapDestroy() = Unit
+
+            override fun onMapError(error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && !isDestroyed) {
+                        locationMap = null
+                        locationMarker = null
+                        status.text = "지도를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요."
+                    }
+                }
+            }
+        }, object : KakaoMapReadyCallback() {
+            override fun getPosition(): LatLng = initialPosition
+            override fun getZoomLevel(): Int = 17
+
+            override fun onMapReady(kakaoMap: KakaoMap) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    locationMap = kakaoMap
+                    kakaoMap.setOnMapClickListener { _, position, _, _ ->
+                        runOnUiThread { selectReportPosition(position) }
+                    }
+                    val position = reportPosition
+                    if (position != null) {
+                        selectReportPosition(position, center = true)
+                    } else {
+                        status.text = "현재 위치를 확인할 수 없습니다. 지도를 눌러 제보 위치를 선택해 주세요."
+                    }
+                }
+            }
+        })
+    }
+
+    private fun selectReportPosition(position: LatLng, center: Boolean = false) {
+        val map = locationMap ?: return
+        val marker = locationMarker
+        if (marker == null) {
+            locationMarker = map.labelManager?.layer?.addLabel(
+                LabelOptions.from("report-location", position).setStyles(
+                    ReportLocationMarker.style(this),
+                ),
+            )
+        } else {
+            marker.moveTo(position, 0)
+        }
+        if (locationMarker == null) {
+            findViewById<TextView>(R.id.report_location_status).text = "제보 위치 마커를 표시하지 못했습니다."
+            return
+        }
+        reportPosition = position
+        if (center) map.moveCamera(CameraUpdateFactory.newCenterPosition(position, 17))
+        findViewById<TextView>(R.id.report_location_status).text =
+            "제보 위치: %.6f, %.6f\n빨간 마커의 끝이 제보할 위치입니다.".format(position.latitude, position.longitude)
+    }
+
+    private fun useCurrentLocation() {
+        PhoneLocation.refresh(this)
+        val latitude = WatchState.lastLat
+        val longitude = WatchState.lastLon
+        if (latitude == null || longitude == null) {
+            findViewById<TextView>(R.id.report_location_status).text =
+                "현재 위치를 확인할 수 없습니다. 위치 권한과 GPS를 확인하거나 지도를 눌러 선택해 주세요."
+            return
+        }
+        selectReportPosition(LatLng.from(latitude, longitude), center = true)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        reportPosition?.let {
+            outState.putDouble("report_latitude", it.latitude)
+            outState.putDouble("report_longitude", it.longitude)
+        }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        locationMapView?.finish()
+        locationMapView = null
+        locationMap = null
+        locationMarker = null
+        super.onDestroy()
+    }
+
+    override fun onPause() {
+        locationMapView?.pause()
+        super.onPause()
+    }
+
     private fun submitReport() {
         if (!TokenStore(this).isLoggedIn()) {
             Toast.makeText(this, "제보를 등록하려면 로그인해 주세요.", Toast.LENGTH_SHORT).show()
@@ -438,12 +567,10 @@ class ReportActivity : BaseMainTabActivity() {
             Toast.makeText(this, "제보 유형과 내용을 입력해 주세요.", Toast.LENGTH_SHORT).show()
             return
         }
-        PhoneLocation.refresh(this)
-        val latitude = WatchState.lastLat
-        val longitude = WatchState.lastLon
-        if (latitude == null || longitude == null) {
+        val position = reportPosition
+        if (position == null || locationMarker == null) {
             findViewById<TextView>(R.id.report_status).text =
-                "현재 위치를 확인할 수 없습니다. 위치 권한과 GPS를 확인해 주세요."
+                "지도에서 마커로 제보 위치를 확인해 주세요."
             return
         }
         val submit = findViewById<Button>(R.id.submit_report_button)
@@ -455,8 +582,8 @@ class ReportActivity : BaseMainTabActivity() {
                 val result = withContext(Dispatchers.IO) {
                     repository.create(
                         riskType,
-                        latitude,
-                        longitude,
+                        position.latitude,
+                        position.longitude,
                         detail,
                         findViewById<CheckBox>(R.id.report_anonymous).isChecked,
                         selectedImages.map { ReportImageParts.read(this@ReportActivity, it) },
@@ -482,7 +609,7 @@ class ReportActivity : BaseMainTabActivity() {
         findViewById<EditText>(R.id.report_detail).text.clear()
         findViewById<RadioGroup>(R.id.report_category).clearCheck()
         findViewById<CheckBox>(R.id.report_anonymous).isChecked = false
-        findViewById<TextView>(R.id.report_status).text = "현재 위치를 기준으로 제보합니다."
+        findViewById<TextView>(R.id.report_status).text = "지도에 표시된 마커 위치로 제보합니다."
         selectedImages = emptyList()
         findViewById<TextView>(R.id.report_images_status).text = "선택된 사진 없음"
     }

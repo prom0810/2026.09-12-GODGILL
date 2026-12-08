@@ -21,7 +21,6 @@ import com.kakao.vectormap.LatLng
 import com.kakao.vectormap.MapLifeCycleCallback
 import com.kakao.vectormap.MapView
 import com.kakao.vectormap.label.LabelOptions
-import com.kakao.vectormap.label.LabelStyle
 import com.safewalk.BuildConfig
 import com.safewalk.R
 import com.safewalk.auth.TokenStore
@@ -274,8 +273,7 @@ class ReportDetailActivity : BaseMainTabActivity() {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     disableGestures(kakaoMap)
-                    val style = LabelStyle.from(this@ReportDetailActivity, R.drawable.marker_report)
-                        .setAnchorPoint(0.5f, 1f)
+                    val style = ReportLocationMarker.style(this@ReportDetailActivity)
                     val labelLayer = kakaoMap.labelManager?.layer
                     if (labelLayer == null) {
                         status.visibility = View.VISIBLE
