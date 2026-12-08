@@ -15,6 +15,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Point
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.os.Bundle
 import android.os.LocaleList
@@ -25,6 +26,8 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -88,7 +91,6 @@ import com.safewalk.map.model.HistoryKind
 import com.safewalk.map.model.Place
 import com.safewalk.map.model.SearchHistoryItem
 import com.safewalk.map.model.SecurityLightSite
-import com.safewalk.map.model.SafeRouteSearch
 import com.safewalk.map.model.WmsBounds
 import com.safewalk.map.viewmodel.GeoPoint
 import com.safewalk.map.viewmodel.MapEffect
@@ -131,12 +133,20 @@ class MapActivity : ComponentActivity() {
     private lateinit var endSetButton: Button
     private lateinit var shortestRouteButton: Button
     private lateinit var safeRouteButton: Button
+    private lateinit var extendedSafeRouteButton: Button
     private lateinit var resetRouteButton: Button
     private lateinit var guidanceRow: View
     private lateinit var guidanceButton: Button
     private lateinit var guidanceStopButton: Button
     private lateinit var historyList: ListView
     private lateinit var routeResultText: TextView
+    private lateinit var routeSummaryCard: View
+    private lateinit var routeSummaryTitle: TextView
+    private lateinit var routeSummaryTime: TextView
+    private lateinit var routeSummaryDistance: TextView
+    private lateinit var routeSummaryScore: TextView
+    private lateinit var routeSummaryPolicy: TextView
+    private lateinit var routeSummaryContext: TextView
     private lateinit var sosButton: Button
     private lateinit var sosState: TextView
     private lateinit var myLocationButton: Button
@@ -247,8 +257,9 @@ class MapActivity : ComponentActivity() {
         }
     }
 
-    private val shortestRouteColor = Color.rgb(198, 40, 40)
-    private val safeRouteColor = Color.rgb(46, 125, 50)
+    private val shortestRouteColor by lazy { getColor(R.color.route_shortest) }
+    private val safeRouteColor by lazy { getColor(R.color.route_safe) }
+    private val extendedSafeRouteColor by lazy { getColor(R.color.route_extended_safe) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -294,12 +305,20 @@ class MapActivity : ComponentActivity() {
         endSetButton = findViewById(R.id.route_end_button)
         shortestRouteButton = findViewById(R.id.route_shortest_button)
         safeRouteButton = findViewById(R.id.route_safe_button)
+        extendedSafeRouteButton = findViewById(R.id.route_extended_safe_button)
         resetRouteButton = findViewById(R.id.route_reset_button)
         guidanceRow = findViewById(R.id.route_guidance_row)
         guidanceButton = findViewById(R.id.route_guidance_button)
         guidanceStopButton = findViewById(R.id.route_guidance_stop_button)
         historyList = findViewById(R.id.route_history_list)
         routeResultText = findViewById(R.id.route_result_text)
+        routeSummaryCard = findViewById(R.id.route_summary_card)
+        routeSummaryTitle = findViewById(R.id.route_summary_title)
+        routeSummaryTime = findViewById(R.id.route_summary_time)
+        routeSummaryDistance = findViewById(R.id.route_summary_distance)
+        routeSummaryScore = findViewById(R.id.route_summary_score)
+        routeSummaryPolicy = findViewById(R.id.route_summary_policy)
+        routeSummaryContext = findViewById(R.id.route_summary_context)
         sosButton = findViewById(R.id.sos_button)
         sosState = findViewById(R.id.sos_state)
         myLocationButton = findViewById(R.id.my_location_button)
@@ -463,6 +482,7 @@ class MapActivity : ComponentActivity() {
         configureHistoryDropdown()
         shortestRouteButton.setOnClickListener { viewModel.showRoute(isSafeRoute = false) }
         safeRouteButton.setOnClickListener { viewModel.showRoute(isSafeRoute = true) }
+        extendedSafeRouteButton.setOnClickListener { viewModel.showRoute(isSafeRoute = true, extendedSafeRoute = true) }
         resetRouteButton.setOnClickListener {
             viewModel.resetRoute()
             startQuery.text.clear()
@@ -762,7 +782,7 @@ class MapActivity : ComponentActivity() {
             is MapEffect.ChooseRoutePoint -> showRoutePointPicker(effect.isStart, effect.places)
             is MapEffect.ShowMessage -> showMessage(effect.text)
             is MapEffect.RequestBirthDate -> showBirthDatePicker(this) { birthDate ->
-                viewModel.saveBirthDateAndShowRoute(birthDate, effect.isSafeRoute)
+                viewModel.saveBirthDateAndShowRoute(birthDate, effect.isSafeRoute, effect.extendedSafeRoute)
             }
         }
     }
@@ -910,6 +930,7 @@ class MapActivity : ComponentActivity() {
     private fun showMessage(text: UiText) {
         val message = getString(text.resourceId, *text.arguments.toTypedArray())
         if (text.resourceId in routeMessageResources) {
+            routeResultText.visibility = View.VISIBLE
             routeResultText.text = message
         } else {
             searchStatus.text = message
@@ -1008,42 +1029,54 @@ class MapActivity : ComponentActivity() {
         }
         routeOverlay.setRoute(
             points,
-            if (route.displayedIsSafe) safeRouteColor else shortestRouteColor,
+            routeColor(route),
         )
     }
 
     private fun renderRouteSummary(route: RouteUiState) {
-        if (route.isLoading || route.shortestResult == null && route.safeResult == null) return
-        routeResultText.text = buildString {
-            route.displayedResult?.startAccess?.let {
-                append(getString(R.string.route_start_access_selected, it.name))
-                append("\n")
-            }
-            route.displayedResult?.safetyAgeBand?.let {
-                append(getString(R.string.route_age_band_applied, it.label))
-                append("\n")
-            }
-            if (route.safeResult != null) {
-                append(getString(R.string.route_safe_detour_policy, (SafeRouteSearch.MAX_DETOUR_RATIO * 100).toInt()))
-                append("\n")
-            }
-            route.shortestResult?.let {
-                append(getString(
-                    R.string.route_summary_shortest,
-                    it.totalDistanceMeters.toInt(),
-                    estimateWalkingMinutes(it.totalDistanceMeters),
-                    (it.averageSafetyScore * 100).toInt(),
-                ))
-            }
-            route.safeResult?.let {
-                if (route.shortestResult != null) append(" | ")
-                append(getString(
-                    R.string.route_summary_safe,
-                    it.totalDistanceMeters.toInt(),
-                    estimateWalkingMinutes(it.totalDistanceMeters),
-                    (it.averageSafetyScore * 100).toInt(),
-                ))
-            }
+        val result = route.displayedResult
+        routeSummaryCard.visibility = if (!route.isLoading && result != null) View.VISIBLE else View.GONE
+        if (route.isLoading || result == null) return
+        routeResultText.visibility = View.GONE
+        val title = when {
+            route.displayedExtendedSafe -> R.string.route_selected_extended_safe
+            route.displayedIsSafe -> R.string.route_selected_safe
+            else -> R.string.route_selected_shortest
+        }
+        val policy = when {
+            route.displayedExtendedSafe -> R.string.route_policy_extended_safe
+            route.displayedIsSafe -> R.string.route_policy_safe
+            else -> R.string.route_policy_shortest
+        }
+        routeSummaryTitle.setText(title)
+        routeSummaryTitle.setTextColor(routeColor(route))
+        setRouteMetric(routeSummaryTime, getString(R.string.route_metric_time, estimateWalkingMinutes(result.totalDistanceMeters)))
+        setRouteMetric(routeSummaryDistance, getString(R.string.route_metric_distance, result.totalDistanceMeters.toInt()))
+        setRouteMetric(routeSummaryScore, getString(R.string.route_metric_score, (result.averageSafetyScore * 100).toInt()))
+        routeSummaryPolicy.setText(policy)
+        val context = listOfNotNull(
+            result.startAccess?.name,
+            result.safetyAgeBand?.let { getString(R.string.route_summary_age, it.label) },
+        ).joinToString(" · ")
+        routeSummaryContext.text = context
+        routeSummaryContext.visibility = if (context.isEmpty()) View.GONE else View.VISIBLE
+        shortestRouteButton.isSelected = !route.displayedIsSafe
+        safeRouteButton.isSelected = route.displayedIsSafe && !route.displayedExtendedSafe
+        extendedSafeRouteButton.isSelected = route.displayedExtendedSafe
+    }
+
+    private fun routeColor(route: RouteUiState): Int = when {
+        route.displayedExtendedSafe -> extendedSafeRouteColor
+        route.displayedIsSafe -> safeRouteColor
+        else -> shortestRouteColor
+    }
+
+    private fun setRouteMetric(view: TextView, text: String) {
+        view.text = SpannableString(text).apply {
+            val labelStart = text.indexOf('\n') + 1
+            setSpan(RelativeSizeSpan(.67f), labelStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(StyleSpan(Typeface.NORMAL), labelStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(Color.rgb(79, 88, 94)), labelStart, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
     }
 

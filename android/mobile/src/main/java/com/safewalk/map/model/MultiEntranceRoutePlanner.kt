@@ -3,7 +3,11 @@ package com.safewalk.map.model
 sealed interface RoutePlan {
     data object OutOfArea : RoutePlan
     data object AccessUnavailable : RoutePlan
-    data class Complete(val shortest: RouteAStar.RouteResult?, val safe: RouteAStar.RouteResult?) : RoutePlan
+    data class Complete(
+        val shortest: RouteAStar.RouteResult?,
+        val safe: RouteAStar.RouteResult?,
+        val extendedSafe: RouteAStar.RouteResult? = null,
+    ) : RoutePlan
 }
 
 /** 장소 대표 좌표의 한 노드에 고정하지 않고, 등록된 출구 각각에서 목적지까지 탐색한다. */
@@ -34,16 +38,26 @@ internal class MultiEntranceRoutePlanner(private val access: StationAccessCatalo
             it.second.totalDistanceMeters
         }.thenBy { it.first.node.id })?.second ?: return RoutePlan.Complete(null, null)
 
-        // 안전 경로의 20% 상한은 양쪽 출구를 비교한 전역 최단 거리로 잡는다.
-        val maxDistance = shortest.totalDistanceMeters * (1 + SafeRouteSearch.MAX_DETOUR_RATIO)
-        val safe = shortestCandidates.asSequence()
-            .filter { it.second.totalDistanceMeters <= maxDistance + 1e-6 }
-            .mapNotNull { (entrance, result) ->
-                if (result.segments.isEmpty()) result else {
-                    SafeRouteSearch.findRoute(graph, entrance.node.id, endNode.id, maxDistance)?.let { annotate(it, entrance) }
+        fun findSafeRoute(detourRatio: Double, highestAverage: Boolean = false): RouteAStar.RouteResult? {
+            val maxDistance = shortest.totalDistanceMeters * (1 + detourRatio)
+            return shortestCandidates.asSequence()
+                .filter { it.second.totalDistanceMeters <= maxDistance + 1e-6 }
+                .mapNotNull { (entrance, result) ->
+                    if (result.segments.isEmpty()) result else {
+                        val route = if (highestAverage) {
+                            SafeRouteSearch.findHighestAverageRoute(graph, entrance.node.id, endNode.id, maxDistance)
+                        } else SafeRouteSearch.findRoute(graph, entrance.node.id, endNode.id, maxDistance)
+                        route?.let { annotate(it, entrance) }
+                    }
+                }.minWithOrNull(compareBy<RouteAStar.RouteResult> {
+                    if (highestAverage) -it.averageSafetyScore else it.environmentExposureCost
                 }
-            }.minWithOrNull(compareBy<RouteAStar.RouteResult> { it.environmentExposureCost }
-                .thenBy { it.totalDistanceMeters }.thenBy { it.startAccess?.node?.id.orEmpty() })
-        return RoutePlan.Complete(shortest, safe)
+                    .thenBy { it.totalDistanceMeters }.thenBy { it.startAccess?.node?.id.orEmpty() })
+        }
+        return RoutePlan.Complete(
+            shortest,
+            findSafeRoute(SafeRouteSearch.MAX_DETOUR_RATIO),
+            findSafeRoute(SafeRouteSearch.EXTENDED_MAX_DETOUR_RATIO, highestAverage = true),
+        )
     }
 }

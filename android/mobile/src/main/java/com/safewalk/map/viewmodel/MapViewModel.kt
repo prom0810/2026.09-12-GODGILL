@@ -241,9 +241,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         val point = place.toGeoPoint()
         _uiState.update { state ->
             state.copy(route = if (isStart) {
-                state.route.copy(startPoint = point, startName = place.name, shortestResult = null, safeResult = null, isLoading = false)
+                state.route.copy(startPoint = point, startName = place.name, shortestResult = null, safeResult = null, extendedSafeResult = null, isLoading = false)
             } else {
-                state.route.copy(endPoint = point, endName = place.name, shortestResult = null, safeResult = null, isLoading = false)
+                state.route.copy(endPoint = point, endName = place.name, shortestResult = null, safeResult = null, extendedSafeResult = null, isLoading = false)
             })
         }
         saveHistory(SearchHistoryItem.place(place))
@@ -255,7 +255,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         emitEffect(MapEffect.MoveCamera(point))
     }
 
-    fun showRoute(isSafeRoute: Boolean) {
+    fun showRoute(isSafeRoute: Boolean, extendedSafeRoute: Boolean = false) {
         val state = _uiState.value
         val start = state.route.startPoint
         val end = state.route.endPoint
@@ -297,7 +297,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             val profile = profileRequest.await().getOrElse { error ->
                 _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }
                 when {
-                    error is BirthDateRequiredException -> emitEffect(MapEffect.RequestBirthDate(isSafeRoute))
+                    error is BirthDateRequiredException -> emitEffect(MapEffect.RequestBirthDate(isSafeRoute, extendedSafeRoute))
                     (error as? ApiClient.ApiException)?.statusCode == 401 -> showMessage(R.string.route_guidance_need_login)
                     else -> showMessage(R.string.route_safety_profile_failed)
                 }
@@ -344,9 +344,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             graphRiskZones = riskZones
             val graphReadyAt = System.nanoTime()
             runCatchingCalculation {
-                // 동일 입력으로 최단/안전을 바꿀 때에는 이미 계산한 두 경로를 즉시 사용한다.
-                if (previousGraph != null && state.route.shortestResult != null && state.route.safeResult != null) {
-                    return@runCatchingCalculation RoutePlan.Complete(state.route.shortestResult, state.route.safeResult)
+                if (previousGraph != null && state.route.shortestResult != null && state.route.safeResult != null && state.route.extendedSafeResult != null) {
+                    return@runCatchingCalculation RoutePlan.Complete(state.route.shortestResult, state.route.safeResult, state.route.extendedSafeResult)
                 }
                 when (val plan = repository.calculateRoutes(graph,
                     Place(state.route.startName, "", start.latitude, start.longitude),
@@ -355,6 +354,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                     is RoutePlan.Complete -> plan.copy(
                         shortest = plan.shortest?.copy(safetyAgeBand = profile.ageBand),
                         safe = plan.safe?.copy(safetyAgeBand = profile.ageBand),
+                        extendedSafe = plan.extendedSafe?.copy(safetyAgeBand = profile.ageBand),
                     )
                     else -> plan
                 }
@@ -373,6 +373,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                             val finishedAt = System.nanoTime()
                             Log.d("RouteCalculation", "inputsMs=${(inputsReadyAt - startedAt) / 1_000_000} graphMs=${(graphReadyAt - inputsReadyAt) / 1_000_000} searchMs=${(finishedAt - graphReadyAt) / 1_000_000} totalMs=${(finishedAt - startedAt) / 1_000_000} graphReused=${previousGraph != null}")
                             Log.d("RouteCalculation", "shortestStartAccess=${result.shortest?.startAccess?.name} safeStartAccess=${result.safe?.startAccess?.name}")
+                            Log.d("RouteCalculation", "policy=MAX_AVERAGE_SCORE maxDetourRatio=${SafeRouteSearch.EXTENDED_MAX_DETOUR_RATIO} extendedStartAccess=${result.extendedSafe?.startAccess?.name} extendedMeters=${result.extendedSafe?.totalDistanceMeters} extendedScore=${result.extendedSafe?.averageSafetyScore}")
                             val same = result.shortest != null && result.safe != null &&
                                 result.shortest.segments.map { it.from.id to it.to.id } == result.safe.segments.map { it.from.id to it.to.id }
                             Log.d("RouteCalculation", "policy=MIN_EXPOSURE maxDetourRatio=${SafeRouteSearch.MAX_DETOUR_RATIO} age=${profile.ageBand} weights=${profile.weights.facilityWeights} facilities=${facilities.groupingBy { it.type }.eachCount()} cctv=${cctvSites.size} lights=${lightSites.size} images=${images.size} sameRoute=$same shortestMeters=${result.shortest?.totalDistanceMeters} safeMeters=${result.safe?.totalDistanceMeters} shortestScore=${result.shortest?.averageSafetyScore} safeScore=${result.safe?.averageSafetyScore} shortestExposure=${result.shortest?.environmentExposureCost} safeExposure=${result.safe?.environmentExposureCost}")
@@ -382,11 +383,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                             it.copy(route = it.route.copy(
                                 shortestResult = result.shortest,
                                 safeResult = result.safe,
-                                displayedIsSafe = isSafeRoute,
+                                extendedSafeResult = result.extendedSafe,
+                                displayedIsSafe = isSafeRoute || extendedSafeRoute,
+                                displayedExtendedSafe = extendedSafeRoute,
                                 isLoading = false,
                             ))
                         }
-                        if ((if (isSafeRoute) result.safe else result.shortest) == null) {
+                        if (_uiState.value.route.displayedResult == null) {
                             showMessage(R.string.route_not_found)
                         }
                     }
@@ -403,15 +406,15 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(history = next) }
     }
 
-    fun saveBirthDateAndShowRoute(birthDate: String, isSafeRoute: Boolean) {
+    fun saveBirthDateAndShowRoute(birthDate: String, isSafeRoute: Boolean, extendedSafeRoute: Boolean = false) {
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             _uiState.update { it.copy(route = it.route.copy(isLoading = true)) }
             runCatchingIo { safetyProfiles.updateBirthDate(birthDate) }
                 .onSuccess {
                     routeGraph = null
-                    _uiState.update { it.copy(route = it.route.copy(shortestResult = null, safeResult = null, isLoading = false)) }
-                    showRoute(isSafeRoute)
+                    _uiState.update { it.copy(route = it.route.copy(shortestResult = null, safeResult = null, extendedSafeResult = null, isLoading = false)) }
+                    showRoute(isSafeRoute, extendedSafeRoute)
                 }
                 .onFailure {
                     _uiState.update { it.copy(route = it.route.copy(isLoading = false)) }

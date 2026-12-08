@@ -9,6 +9,7 @@ import java.util.PriorityQueue
  */
 object SafeRouteSearch {
     const val MAX_DETOUR_RATIO = 0.20
+    const val EXTENDED_MAX_DETOUR_RATIO = 0.50
     private const val DISTANCE_EPSILON = 1e-6
 
     private class Label(
@@ -61,6 +62,63 @@ object SafeRouteSearch {
             }
         }
         return null
+    }
+
+    fun findHighestAverageRoute(
+        graph: RouteGraph,
+        startId: String,
+        endId: String,
+        maxDistanceMeters: Double,
+    ): RouteAStar.RouteResult? {
+        val seed = findRoute(graph, startId, endId, maxDistanceMeters) ?: return null
+        if (seed.totalDistanceMeters == 0.0) return seed
+        val reverse = mutableMapOf<String, MutableList<Pair<String, RouteEdge>>>()
+        graph.adjacency.forEach { (from, edges) ->
+            edges.forEach { edge -> reverse.getOrPut(edge.toNodeId) { mutableListOf() } += from to edge }
+        }
+        val remainingDistance = lowerBounds(reverse, endId) { it.distanceMeters }
+        val maxScore = graph.adjacency.values.asSequence().flatten()
+            .maxOf { it.safetyScore.coerceIn(0.0, 1.0) }
+        val remainingDeficit = lowerBounds(reverse, endId) {
+            it.distanceMeters * (maxScore - it.safetyScore.coerceIn(0.0, 1.0))
+        }
+        var best = seed
+        val pending = ArrayDeque<Label>()
+        pending.addLast(Label(startId, 0.0, 0.0, maxScore, null, null))
+        while (pending.isNotEmpty()) {
+            val current = pending.removeLast()
+            if (current.estimate < best.averageSafetyScore - 1e-12) continue
+            if (current.estimate <= best.averageSafetyScore + 1e-12 &&
+                current.distance + remainingDistance.getValue(current.nodeId) >= best.totalDistanceMeters - DISTANCE_EPSILON
+            ) continue
+            if (current.nodeId == endId) {
+                val candidate = result(graph, current)
+                if (candidate.averageSafetyScore > best.averageSafetyScore + 1e-12 ||
+                    kotlin.math.abs(candidate.averageSafetyScore - best.averageSafetyScore) <= 1e-12 &&
+                    candidate.totalDistanceMeters < best.totalDistanceMeters
+                ) best = candidate
+                continue
+            }
+            val nextLabels = graph.adjacency[current.nodeId].orEmpty().mapNotNull { edge ->
+                val distance = current.distance + edge.distanceMeters
+                val remaining = remainingDistance[edge.toNodeId] ?: return@mapNotNull null
+                if (distance + remaining > maxDistanceMeters + DISTANCE_EPSILON) return@mapNotNull null
+                var ancestor: Label? = current
+                while (ancestor != null) {
+                    if (ancestor.nodeId == edge.toNodeId) return@mapNotNull null
+                    ancestor = ancestor.previous
+                }
+                val cost = current.exposure + exposure(edge)
+                val deficit = cost - distance * (1.0 - maxScore)
+                val upperScore = if (edge.toNodeId == endId) {
+                    if (distance == 0.0) 0.0 else 1.0 - cost / distance
+                } else maxScore - (deficit + remainingDeficit.getValue(edge.toNodeId)) / maxDistanceMeters
+                Label(edge.toNodeId, distance, cost, upperScore, current, edge)
+            }
+            nextLabels.sortedWith(compareBy<Label> { it.estimate }.thenByDescending { it.distance })
+                .forEach(pending::addLast)
+        }
+        return best
     }
 
     private fun exposure(edge: RouteEdge): Double = edge.distanceMeters * (1.0 - edge.safetyScore.coerceIn(0.0, 1.0))
