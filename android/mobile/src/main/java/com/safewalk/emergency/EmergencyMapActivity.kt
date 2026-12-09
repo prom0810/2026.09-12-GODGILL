@@ -404,6 +404,8 @@ class EmergencyMapActivity : ComponentActivity(), EmergencySseClient.Listener {
     override fun onResume() {
         super.onResume()
         mapView?.resume()
+        // 웨어러블 SOS 수신 알람·진동: SOS 화면을 보고 있으면 멈춘다
+        com.safewalk.settings.SosAlertPlayer.stop()
     }
 
     override fun onPause() {

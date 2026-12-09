@@ -17,6 +17,7 @@ import com.safewalk.login.LoginActivity
 import com.safewalk.main.navigation.BaseMainTabActivity
 import com.safewalk.main.navigation.MainTab
 import com.safewalk.notification.FcmTokenManager
+import com.safewalk.settings.view.SettingsActivity
 import com.safewalk.emergency.EmergencyLocationService
 import com.safewalk.location.GpsSharingRepository
 import com.safewalk.location.GpsSharingService
@@ -47,6 +48,10 @@ class MyActivity : BaseMainTabActivity() {
                     com.safewalk.report.view.ReportActivity.Tab.AREAS,
                 ),
             )
+        }
+        // 설정은 기기에 저장되므로 로그인 없이도 연다 (웨어러블 SOS 알림 방식 등)
+        findViewById<Button>(R.id.my_settings_button).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
         }
         findViewById<Button>(R.id.my_logout_button).setOnClickListener {
             lifecycleScope.launch {

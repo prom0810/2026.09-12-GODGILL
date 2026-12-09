@@ -25,6 +25,7 @@ import com.safewalk.emergency.EmergencyLocationService
 import com.safewalk.emergency.EmergencyMapActivity
 import com.safewalk.emergency.EmergencyRepository
 import com.safewalk.emergency.EmergencySessionStore
+import com.safewalk.settings.SosAlertPlayer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +52,9 @@ import java.util.concurrent.TimeUnit
  * 워치 SOS 버튼(SOS_MANUAL)은 워치에서 5초 카운트다운이 끝나 확정되면 [onManualSos]로 바로 서버 SOS를 보낸다
  * (type=SOS, source=WEARABLE). 경로 안내 중이 아니어도 보낸다. 폰 팝업은 띄우지 않고 결과 알림만 띄운다.
  * 안내 중이 아닐 때의 자동 감지(낙상·심박)는 DB 제약(segment_id 필요)상 서버로 보내지 않고 폰 알림만 띄운다.
+ *
+ * 웨어러블·워치가 SOS를 확정해 보내면(SOS 버튼·BLE 낙상 확정·워치 CONFIRMED) 폰이 설정(마이페이지 > 설정)에 따라
+ * 알람 또는 진동을 낸다 ([SosAlertPlayer]). 폰 팝업의 "도움 요청"·무응답 자동 전송은 폰에서 시작한 것이라 울리지 않는다.
  */
 object SensorAlertCoordinator {
 
@@ -115,10 +119,12 @@ object SensorAlertCoordinator {
                 }
                 "CANCELLED" -> if (current is State.Counting && current.alert.watchTimeMs == timeMs) dismiss(app)
                 "CONFIRMED" -> when {
-                    current is State.Counting && current.alert.watchTimeMs == timeMs -> sendSos(app, current.alert)
+                    current is State.Counting && current.alert.watchTimeMs == timeMs ->
+                        sendSos(app, current.alert, fromDevice = true)
                     // PENDING이 유실됐는데 확정만 온 경우
                     current !is State.Counting && current !is State.Sending &&
-                        GuidanceStore.activeRouteId(app) != null -> sendSos(app, Alert(timeMs, type, seconds, bpm))
+                        GuidanceStore.activeRouteId(app) != null ->
+                        sendSos(app, Alert(timeMs, type, seconds, bpm), fromDevice = true)
                 }
             }
         }
@@ -134,7 +140,7 @@ object SensorAlertCoordinator {
             if (_state.value is State.Sending) return@post
             // 자동 감지 카운트다운 중이었다면 그 팝업은 닫고 SOS 하나로 합친다
             if (_state.value is State.Counting) NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID)
-            sendSos(app, Alert(watchTimeMs, Protocol.TYPE_SOS_MANUAL, 0, null))
+            sendSos(app, Alert(watchTimeMs, Protocol.TYPE_SOS_MANUAL, 0, null), fromDevice = true)
         }
     }
 
@@ -159,6 +165,7 @@ object SensorAlertCoordinator {
 
     /** 결과 화면(Started·Failed)을 닫음 */
     fun acknowledge() {
+        SosAlertPlayer.stop()
         main.post {
             val current = _state.value
             if (current is State.Started || current is State.Failed) _state.value = State.Idle
@@ -185,9 +192,11 @@ object SensorAlertCoordinator {
         NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID)
     }
 
-    private fun sendSos(app: Context, alert: Alert) {
+    /** fromDevice = 웨어러블·워치가 확정해 보낸 SOS → 설정한 알람/진동으로 수신을 알린다 */
+    private fun sendSos(app: Context, alert: Alert, fromDevice: Boolean = false) {
         timeout?.let { main.removeCallbacks(it) }
         timeout = null
+        if (fromDevice) SosAlertPlayer.play(app)
         _state.value = State.Sending(alert)
         io.execute {
             val result = try {

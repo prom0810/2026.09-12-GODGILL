@@ -91,6 +91,10 @@
                 android:text="@string/my_birth_date_button"
                 android:visibility="gone" />
             <Button
+                android:id="@+id/my_settings_button"
+                style="@style/MyMenuRow"
+                android:text="설정" />
+            <Button
                 android:id="@+id/my_logout_button"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
