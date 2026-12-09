@@ -103,6 +103,7 @@ import com.safewalk.map.viewmodel.PlaceSelectionUiState
 import com.safewalk.map.viewmodel.RouteUiState
 import com.safewalk.map.viewmodel.UiText
 import com.safewalk.watch.WatchConnectionManager
+import com.safewalk.ble.BleBridgeService
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.Dispatchers
@@ -211,6 +212,9 @@ class MapActivity : ComponentActivity() {
             Toast.makeText(this, "SOS 위치 공유를 위해 위치 권한이 필요합니다.", Toast.LENGTH_LONG).show()
         }
     }
+    private val blePermissionLauncher = registerForActivityResult(
+    ActivityResultContracts.RequestMultiplePermissions()
+    ) { BleBridgeService.start(this) }
 
     private val mapLocationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -286,6 +290,15 @@ class MapActivity : ComponentActivity() {
         startMap()
         // 앱 실행 시 워치 연결 상태를 실제 블루투스 연결과 맞춘다 (강제 종료로 남은 연결 정리 포함)
         WatchConnectionManager.syncOnLaunch(this)
+        startBleBridge()
+    }
+
+    private fun startBleBridge() {
+        if (BleBridgeService.hasBlePermissions(this)) {
+        BleBridgeService.start(this)
+        } else {
+            blePermissionLauncher.launch(BleBridgeService.requiredPermissions())
+        }
     }
 
     private fun bindViews() {
