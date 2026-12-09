@@ -206,6 +206,16 @@ class BleBridgeService : Service() {
                     SensorAlertCoordinator.onManualSos(applicationContext, seq)
                 }
             }
+            // 시연용: 낙상 확정을 SOS로 처리한다 (서버가 FALL을 경로 안내 중 + 등록된 워치에서만 받기 때문)
+            kind == "FALL" && FALL_AS_SOS -> {
+                if (phase == "FIRE") {
+                    ack(seq)
+                    if (seq != lastFireSeq) {
+                        lastFireSeq = seq
+                        SensorAlertCoordinator.onManualSos(applicationContext, seq)
+                    }
+                }
+            }
             kind == "FALL" -> {
                 val outcome = when (phase) {
                     "PRE" -> "PENDING"
@@ -267,6 +277,8 @@ class BleBridgeService : Service() {
 
     companion object {
         private const val TAG = "BleBridge"
+        /** true: 낙상 확정을 일반 SOS로 보낸다(시연용). false: 경로 안내 중 + 등록된 워치 조건의 FALL 흐름 */
+        private const val FALL_AS_SOS = true
         private const val CHANNEL_ID = "safewalk_ble"
         private const val NOTIFICATION_ID = 2301     // 2001·2101·2102·2201과 겹치지 않게
         private const val RETRY_MS = 3_000L
