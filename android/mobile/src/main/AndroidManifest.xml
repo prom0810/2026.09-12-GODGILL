@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 웨어러블·워치 SOS 수신 시 진동 (SosAlertPlayer) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 워치 이상 감지 팝업을 잠금 화면 위 전체 화면으로 띄움 (SensorAlertActivity) -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -46,6 +48,7 @@
         <activity android:name=".report.view.ReportDetailActivity" android:exported="false" />
         <activity android:name=".notification.view.NotificationActivity" android:exported="false" />
         <activity android:name=".mypage.view.MyActivity" android:exported="false" />
+        <activity android:name=".settings.view.SettingsActivity" android:exported="false" />
         <activity android:name=".guardian.GuardianActivity" android:exported="false" />
         <activity
             android:name=".watch.SensorAlertActivity"
